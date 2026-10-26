@@ -320,6 +320,20 @@ impl CatInTheHat {
 }
 ```
 
+If the keyed services are only needed while `CatInTheHat` is constructed, they can be
+[borrowed](supported-types.md#borrowed-services) with `Keyed` instead, which keeps the key in the function signature:
+
+```rust
+#[injectable]
+impl CatInTheHat {
+    pub fn new(
+        thing1: Keyed<key::Thing1, &dyn Thing>,
+        thing2: Keyed<key::Thing2, &dyn Thing>) -> Self {
+        // ...
+    }
+}
+```
+
 Putting it all together, the service registration now looks like:
 
 ```rust

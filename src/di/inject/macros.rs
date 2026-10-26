@@ -54,11 +54,19 @@ pub use di_macros::inject;
 /// * `Option<&mut T>`
 /// * `Vec<&T>`
 /// * `Vec<&mut T>`
+/// * `Keyed<K, &T>`
+/// * `Keyed<K, &mut T>`
+/// * `Option<Keyed<K, &T>>`
+/// * `Option<Keyed<K, &mut T>>`
+/// * `Vec<Keyed<K, &T>>`
+/// * `Vec<Keyed<K, &mut T>>`
 /// * `&ServiceProvider`
 ///
-/// `&T` resolves `Ref<T>` and `&mut T` resolves `RefMut<T>`. The resolved
-/// service only lives for the duration of the injected function; therefore,
-/// a borrow cannot outlive the function and cannot be used for a field.
+/// `&T` resolves `Ref<T>` and `&mut T` resolves `RefMut<T>`. `Keyed<K, &T>`
+/// resolves `KeyedRef<K, T>` and `Keyed<K, &mut T>` resolves
+/// `KeyedRefMut<K, T>`. The resolved service only lives for the duration of
+/// the injected function; therefore, a borrow cannot outlive the function
+/// and cannot be used for a field.
 ///
 /// A service can only be resolved once per call site. `Ref<T>`, `Option<Ref<T>>`,
 /// `Vec<Ref<T>>`, `Lazy<Ref<T>>`, and `&T` all resolve the same service, whereas
