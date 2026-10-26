@@ -33,6 +33,58 @@ Injecting `Iterator` is only supported when using an injection constructor. This
 
 For more information see [macros](macros.md).
 
+## Borrowed Services
+
+>Borrowed services are only supported when using an injection constructor
+
+`#[injectable]` also allows an injection constructor to borrow a service rather than take ownership of a
+reference-counted pointer. This is more idiomatic when the dependency is only needed while the struct is being
+constructed.
+
+| Argument           | Resolves                        |
+| ------------------ | ------------------------------- |
+| `&T`               | `Ref<T>`                        |
+| `&mut T`           | `RefMut<T>`                     |
+| `Option<&T>`       | `Option<Ref<T>>`                |
+| `Option<&mut T>`   | `Option<RefMut<T>>`             |
+| `Vec<&T>`          | `Iterator<Item = Ref<T>>`       |
+| `Vec<&mut T>`      | `Iterator<Item = RefMut<T>>`    |
+| `&ServiceProvider` | the resolving `ServiceProvider` |
+
+```rust
+use di::*;
+
+pub trait Counter {
+    fn increment(&mut self);
+}
+
+pub struct Config {
+    pub retries: usize,
+}
+
+pub struct Client {
+    retries: usize,
+}
+
+#[injectable]
+impl Client {
+    fn new(config: &Config, counter: &mut dyn Counter) -> Self {
+        counter.increment();
+        Self { retries: config.retries }
+    }
+}
+```
+
+The resolved services are temporaries that are dropped as soon as the injection constructor returns; therefore, a borrow
+**cannot** outlive the function. The compiler will reject a constructor that attempts to store a borrowed service, and
+`#[injectable]` will reject a borrowed reference used as a struct field.
+
+A mutable borrow is acquired when the service is resolved and released when the function returns. Resolving the same
+service more than once in a single injection constructor is rejected by
+[validation](validation.md#duplicate-dependencies) when the [`ServiceProvider`] is built. Mutably borrowing a singleton
+or scoped service while it is borrowed elsewhere will panic in the same way that `RefCell::borrow_mut` would (with
+`RwLock`, when the **async** feature is enabled, it may panic or deadlock).
+
 ## Custom Type Aliases
 
 >These features are only available if the **alias** feature is activated
@@ -41,10 +93,10 @@ User-defined type aliases are usually not a problem for a library. When you use 
 
 | Key             | Default Alias |
 |---------------- | --------------|
-| `ref`           | `Ref`         |
-| `ref-mut`       | `RefMut`      |
-| `keyed-ref`     | `KeyedRef`    |
-| `keyed-ref-mut` | `KeyedRefMut` |
+| `ref`              | `Ref`                           |
+| `ref-mut`          | `RefMut`                        |
+| `keyed-ref`        | `KeyedRef`                      |
+| `keyed-ref-mut`    | `KeyedRefMut`                   |
 
 For example, if you prefer the prefix `Svc`, you can remap them all as follows:
 

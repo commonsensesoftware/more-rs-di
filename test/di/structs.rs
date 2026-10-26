@@ -104,12 +104,19 @@ impl UnitStruct {
 #[injectable]
 pub struct NormalStruct {
     pub unit: Ref<UnitStruct>,
-    pub lazy: Lazy<Ref<UnitStruct>>,
+    pub lazy: Lazy<Ref<Bar>>,
     pub count: usize,
 }
 
 #[injectable]
-pub struct Record(pub Ref<UnitStruct>, pub Lazy<Ref<UnitStruct>>, pub usize);
+pub struct Record(pub Ref<UnitStruct>, pub Lazy<Ref<Bar>>, pub usize);
+
+// invalid: the same type cannot be resolved more than once at the same call site
+#[injectable]
+pub struct DuplicateStruct {
+    pub unit: Ref<UnitStruct>,
+    pub lazy: Lazy<Ref<UnitStruct>>,
+}
 
 pub struct UnqualifiedConditional(Ref<Bar>);
 

@@ -5,6 +5,7 @@
 //
 // RUSTFLAGS='--cfg test' cargo expand
 
+mod borrowed;
 mod containers;
 mod format;
 mod keyed;

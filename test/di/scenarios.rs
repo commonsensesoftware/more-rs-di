@@ -279,20 +279,40 @@ fn inject_should_implement_trait_for_unit_struct() {
 }
 
 #[test]
-fn service_descriptor_should_exclude_duplicate_dependencies() {
+fn service_descriptor_should_include_duplicate_dependencies() {
     // arrange
 
     // act
-    let descriptor = structs::NormalStruct::transient().build();
+    let descriptor = structs::DuplicateStruct::transient().build();
 
     // assert
-    assert_eq!(descriptor.dependencies().len(), 1);
+    assert_eq!(descriptor.dependencies().len(), 2);
+}
+
+#[test]
+fn validate_should_report_type_resolved_more_than_once() {
+    // arrange
+    let mut services = ServiceCollection::new();
+
+    services
+        .add(structs::UnitStruct::transient())
+        .add(structs::DuplicateStruct::transient());
+
+    // act
+    let result = services.build_provider();
+
+    // assert
+    assert!(result.err().unwrap().to_string().contains(
+        "Service 'more_di_tests::structs::DuplicateStruct' resolves dependent service \
+         'more_di_tests::structs::UnitStruct' more than once"
+    ));
 }
 
 #[test]
 fn inject_should_implement_struct_definition() {
     // arrange
     let provider = ServiceCollection::new()
+        .add(structs::Bar::transient())
         .add(structs::UnitStruct::transient())
         .add(structs::NormalStruct::singleton())
         .build_provider()
@@ -303,13 +323,14 @@ fn inject_should_implement_struct_definition() {
 
     // assert
     assert_eq!(struct_.count, 0);
-    assert_eq!(struct_.lazy.value().echo(), "Hello world!");
+    assert_eq!(struct_.lazy.value().echo(), "Success!");
 }
 
 #[test]
 fn inject_should_implement_tuple_struct() {
     // arrange
     let provider = ServiceCollection::new()
+        .add(structs::Bar::transient())
         .add(structs::UnitStruct::transient())
         .add(structs::Record::singleton())
         .build_provider()
@@ -320,7 +341,7 @@ fn inject_should_implement_tuple_struct() {
 
     // assert
     assert_eq!(record.2, 0);
-    assert_eq!(record.1.value().echo(), "Hello world!");
+    assert_eq!(record.1.value().echo(), "Success!");
 }
 
 #[test]
