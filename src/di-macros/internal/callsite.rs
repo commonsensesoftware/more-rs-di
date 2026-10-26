@@ -20,6 +20,22 @@ pub enum CallSiteKind {
 
 pub struct CallSite;
 
+struct BorrowedType<'a> {
+    reference: &'a TypeReference,
+    key: Option<&'a TypePath>,
+    cardinality: BorrowCardinality,
+}
+
+impl<'a> BorrowedType<'a> {
+    fn new(reference: &'a TypeReference, key: Option<&'a TypePath>, cardinality: BorrowCardinality) -> Self {
+        Self {
+            reference,
+            key,
+            cardinality,
+        }
+    }
+}
+
 struct KnownType {
     name: String,
     mutable: bool,
@@ -36,9 +52,11 @@ impl KnownType {
 
 impl CallSite {
     pub fn visit(callsite: &Type, kind: CallSiteKind) -> Result<InjectedCallSite> {
-        let types = Self::get_known_types();
+        let aliases = try_get_aliases().unwrap_or_else(Aliases::legacy);
+        let types = Self::get_known_types(&aliases);
+        let keyed_types = Self::get_keyed_types(&aliases);
 
-        if let Some((reference, cardinality)) = Self::try_visit_borrow(callsite) {
+        if let Some(borrowed) = Self::try_visit_borrow(callsite, &keyed_types)? {
             return if kind == CallSiteKind::Field {
                 Err(Error::new(
                     callsite.span(),
@@ -46,7 +64,7 @@ impl CallSite {
                               The borrow cannot outlive the function.",
                 ))
             } else {
-                Self::visit_borrow(reference, cardinality, &types)
+                Self::visit_borrow(borrowed, &types, &keyed_types)
             };
         }
 
@@ -57,40 +75,89 @@ impl CallSite {
 
     // &T
     // &mut T
+    // Keyed<K, &T>
+    // Keyed<K, &mut T>
     // Option<&T>
     // Option<&mut T>
+    // Option<Keyed<K, &T>>
+    // Option<Keyed<K, &mut T>>
     // Vec<&T>
     // Vec<&mut T>
-    fn try_visit_borrow(arg: &Type) -> Option<(&TypeReference, BorrowCardinality)> {
+    // Vec<Keyed<K, &T>>
+    // Vec<Keyed<K, &mut T>>
+    fn try_visit_borrow<'a>(arg: &'a Type, keyed_types: &[String]) -> Result<Option<BorrowedType<'a>>> {
         match arg {
-            Type::Reference(reference) => Some((reference, BorrowCardinality::ExactlyOne)),
+            Type::Reference(reference) => Ok(Some(BorrowedType::new(reference, None, BorrowCardinality::ExactlyOne))),
             Type::Path(path) => {
-                if let Some(Type::Reference(reference)) = Self::try_visit_option(path) {
-                    Some((reference, BorrowCardinality::ZeroOrOne))
-                } else if let Some(Type::Reference(reference)) = Self::try_visit_vector(path) {
-                    Some((reference, BorrowCardinality::ZeroOrMore))
+                if let Some(inner) = Self::try_visit_option(path) {
+                    Self::try_visit_borrowed_item(inner, keyed_types, BorrowCardinality::ZeroOrOne)
+                } else if let Some(inner) = Self::try_visit_vector(path) {
+                    Self::try_visit_borrowed_item(inner, keyed_types, BorrowCardinality::ZeroOrMore)
                 } else {
-                    None
+                    Self::try_visit_keyed(path, keyed_types, BorrowCardinality::ExactlyOne)
                 }
             }
-            _ => None,
+            _ => Ok(None),
         }
     }
 
-    fn visit_borrow(
-        reference: &TypeReference,
+    fn try_visit_borrowed_item<'a>(
+        item: &'a Type,
+        keyed_types: &[String],
         cardinality: BorrowCardinality,
+    ) -> Result<Option<BorrowedType<'a>>> {
+        match item {
+            Type::Reference(reference) => Ok(Some(BorrowedType::new(reference, None, cardinality))),
+            Type::Path(path) => Self::try_visit_keyed(path, keyed_types, cardinality),
+            _ => Ok(None),
+        }
+    }
+
+    fn try_visit_keyed<'a>(
+        path: &'a TypePath,
+        keyed_types: &[String],
+        cardinality: BorrowCardinality,
+    ) -> Result<Option<BorrowedType<'a>>> {
+        for name in keyed_types {
+            match Self::visit_generic_type_args(path, name).as_slice() {
+                [] => continue,
+                [Type::Path(key), Type::Reference(reference)] => {
+                    return Ok(Some(BorrowedType::new(reference, Some(key), cardinality)))
+                }
+                _ => {
+                    return Err(Error::new(
+                        path.span(),
+                        format!(
+                            "{name} requires a key and a borrowed service, such as {name}<K, &T> or \
+                             {name}<K, &mut T>. Use KeyedRef<K, T> to own the service."
+                        ),
+                    ))
+                }
+            }
+        }
+
+        Ok(None)
+    }
+
+    fn visit_borrow(
+        borrowed: BorrowedType,
         known_types: &[KnownType],
+        keyed_types: &[String],
     ) -> Result<InjectedCallSite> {
+        let BorrowedType {
+            reference,
+            key,
+            cardinality,
+        } = borrowed;
         let mutable = reference.mutability.is_some();
 
         match &*reference.elem {
-            Type::TraitObject(trait_) => Ok(BorrowInjector::new(trait_, mutable, cardinality).inject()),
+            Type::TraitObject(trait_) => Ok(BorrowInjector::new(trait_, key, mutable, cardinality).inject()),
             Type::Path(struct_) => {
                 let name = &struct_.path.segments.last().unwrap().ident;
 
                 if name == "ServiceProvider" {
-                    if mutable || cardinality != BorrowCardinality::ExactlyOne {
+                    if mutable || key.is_some() || cardinality != BorrowCardinality::ExactlyOne {
                         Err(Error::new(
                             reference.span(),
                             "ServiceProvider can only be borrowed as &ServiceProvider.",
@@ -112,20 +179,25 @@ impl CallSite {
                         reference.elem.span(),
                         format!("{name} cannot be borrowed. Did you mean {name}<&T>?"),
                     ))
+                } else if keyed_types.iter().any(|t| name == t) {
+                    Err(Error::new(
+                        reference.elem.span(),
+                        format!("{name} cannot be borrowed. Did you mean {name}<K, &T>?"),
+                    ))
                 } else if ["Lazy", "RefCell", "RwLock", "ScopedServiceProvider"]
                     .iter()
                     .any(|t| name == t)
                 {
                     Err(Error::new(reference.elem.span(), format!("{name} cannot be borrowed.")))
                 } else {
-                    Ok(BorrowInjector::new(struct_, mutable, cardinality).inject())
+                    Ok(BorrowInjector::new(struct_, key, mutable, cardinality).inject())
                 }
             }
             _ => Err(Error::new(reference.elem.span(), "Expected a trait or struct.")),
         }
     }
 
-    fn get_known_types() -> Vec<KnownType> {
+    fn get_known_types(aliases: &Aliases) -> Vec<KnownType> {
         let mut types = vec![
             KnownType::new("Ref", true),
             KnownType::new("Rc", true),
@@ -135,14 +207,26 @@ impl CallSite {
             KnownType::new("KeyedRefMut", false),
         ];
 
-        Self::merge_type_aliases(&mut types);
+        Self::merge_type_aliases(&mut types, aliases);
 
         types
     }
 
-    fn merge_type_aliases(types: &mut Vec<KnownType>) {
-        let aliases = try_get_aliases().unwrap_or_else(Aliases::legacy);
+    // Keyed<K, &T>
+    // Keyed<K, &mut T>
+    fn get_keyed_types(aliases: &Aliases) -> Vec<String> {
+        let mut types = vec![String::from("Keyed")];
 
+        if let Some(name) = &aliases.keyed {
+            if !types.contains(name) {
+                types.insert(0, name.clone())
+            }
+        }
+
+        types
+    }
+
+    fn merge_type_aliases(types: &mut Vec<KnownType>, aliases: &Aliases) {
         if let Some(name) = &aliases.keyed_ref_mut {
             if !types.iter().any(|t| &t.name == name) {
                 types.insert(0, KnownType::new(name, false))

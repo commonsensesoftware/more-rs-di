@@ -1,7 +1,7 @@
 // this file tests code generation for #[injectable] using borrowed dependencies. a borrowed dependency is only valid
 // for the duration of the injected function
 
-use di::{injectable, Injectable, ServiceCollection, ServiceProvider};
+use di::{injectable, Injectable, Keyed, ServiceCollection, ServiceProvider};
 
 #[cfg_attr(feature = "async", maybe_impl::traits(Send, Sync))]
 pub trait Counter {
@@ -319,4 +319,111 @@ fn inject_should_borrow_and_mutably_borrow_same_type() {
 
     // assert
     assert_eq!((svc.0, svc.1), (0, 1));
+}
+
+pub mod key {
+    pub struct Thing1;
+    pub struct Thing2;
+}
+
+pub struct BorrowedKeyed(usize, usize);
+
+#[injectable]
+impl BorrowedKeyed {
+    fn new(thing1: Keyed<key::Thing1, &dyn Counter>, mut thing2: Keyed<key::Thing2, &mut dyn Counter>) -> Self {
+        thing2.increment();
+        Self(thing1.value(), thing2.value())
+    }
+}
+
+pub struct BorrowedKeyedOptionAndVec(Option<usize>, Vec<usize>);
+
+#[injectable]
+impl BorrowedKeyedOptionAndVec {
+    fn new(
+        thing1: Option<Keyed<key::Thing1, &mut dyn Counter>>,
+        things: Vec<Keyed<key::Thing2, &dyn Counter>>,
+    ) -> Self {
+        Self(
+            thing1.map(|mut c| {
+                c.increment();
+                c.value()
+            }),
+            things.iter().map(|c| c.value()).collect(),
+        )
+    }
+}
+
+#[test]
+fn inject_should_borrow_keyed_services() {
+    // arrange
+    let provider = ServiceCollection::new()
+        .add(CounterImpl::singleton().with_key::<key::Thing1>())
+        .add(CounterImpl::singleton().with_key::<key::Thing2>().as_mut())
+        .add(BorrowedKeyed::transient())
+        .build_provider()
+        .unwrap();
+
+    // act
+    let first = provider.get_required::<BorrowedKeyed>();
+    let second = provider.get_required::<BorrowedKeyed>();
+
+    // assert
+    assert_eq!((first.0, first.1), (0, 1));
+    assert_eq!((second.0, second.1), (0, 2));
+}
+
+#[test]
+fn inject_should_borrow_optional_and_many_keyed_services() {
+    // arrange
+    let provider = ServiceCollection::new()
+        .add(CounterImpl::singleton().with_key::<key::Thing1>().as_mut())
+        .add(CounterImpl::singleton().with_key::<key::Thing2>())
+        .add(CounterImpl::transient().with_key::<key::Thing2>())
+        .add(BorrowedKeyedOptionAndVec::transient())
+        .build_provider()
+        .unwrap();
+
+    // act
+    let svc = provider.get_required::<BorrowedKeyedOptionAndVec>();
+
+    // assert
+    assert_eq!(svc.0, Some(1));
+    assert_eq!(svc.1, vec![0, 0]);
+}
+
+#[test]
+fn inject_should_borrow_unregistered_optional_keyed_service() {
+    // arrange
+    let provider = ServiceCollection::new()
+        .add(BorrowedKeyedOptionAndVec::transient())
+        .build_provider()
+        .unwrap();
+
+    // act
+    let svc = provider.get_required::<BorrowedKeyedOptionAndVec>();
+
+    // assert
+    assert_eq!(svc.0, None);
+    assert!(svc.1.is_empty());
+}
+
+#[test]
+fn validate_should_report_missing_keyed_borrowed_dependency() {
+    // arrange
+    let mut services = ServiceCollection::new();
+
+    services
+        .add(CounterImpl::singleton().with_key::<key::Thing2>().as_mut())
+        .add(BorrowedKeyed::transient());
+
+    // act
+    let result = services.build_provider();
+
+    // assert
+    assert!(result
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("with the key 'more_di_tests::borrowed::key::Thing1'"));
 }

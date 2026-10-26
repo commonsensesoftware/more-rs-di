@@ -589,13 +589,13 @@ mod test {
             "| sp : & di :: ServiceProvider | { ",
             "let __di_0 = sp . get_required :: < Bar > () ; ",
             "let __di_1 = sp . get_required_mut :: < dyn Baz > () ; ",
-            "let __di_self = Self :: new (& * __di_0 , & mut * di :: __private :: borrow_mut (& __di_1)) ; ",
+            "let __di_self = Self :: new (& * __di_0 , & mut * di :: __private :: borrow_mut (& * __di_1)) ; ",
             "di :: Ref :: new (__di_self) ",
             "} , ",
             "| sp : & di :: ServiceProvider | { ",
             "let __di_0 = sp . get_required :: < Bar > () ; ",
             "let __di_1 = sp . get_required_mut :: < dyn Baz > () ; ",
-            "let __di_self = Self :: new (& * __di_0 , & mut * di :: __private :: borrow_mut (& __di_1)) ; ",
+            "let __di_self = Self :: new (& * __di_0 , & mut * di :: __private :: borrow_mut (& * __di_1)) ; ",
             "di :: RefMut :: new (__di_self . into ()) ",
             "}) , ",
             "lifetime) ",
@@ -761,6 +761,161 @@ mod test {
 
         // assert
         assert!(result.contains("compile_error"));
+        assert!(result.contains("ServiceProvider can only be borrowed as &ServiceProvider."));
+    }
+
+    #[test]
+    fn attribute_should_inject_keyed_borrowed_dependency() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl CatInTheHat {
+                fn new(_thing1: Keyed<Thing1, &dyn Thing>, _thing2: Keyed<Thing2, &mut dyn Thing>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("let __di_0 = sp . get_required_by_key :: < Thing1 , dyn Thing > () ;"));
+        assert!(result.contains("let __di_1 = sp . get_required_by_key_mut :: < Thing2 , dyn Thing > () ;"));
+        assert!(result.contains(
+            "Self :: new (di :: Keyed :: new (& * __di_0) , \
+             di :: Keyed :: new (& mut * di :: __private :: borrow_mut (& * __di_1)))"
+        ));
+        assert!(result.contains("di :: Type :: keyed :: < Thing1 , dyn Thing > ()"));
+        assert!(result.contains("di :: Type :: keyed :: < Thing2 , di :: Mut < dyn Thing > > ()"));
+    }
+
+    #[test]
+    fn attribute_should_inject_optional_and_many_keyed_borrowed_dependencies() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl CatInTheHat {
+                fn new(_thing1: Option<Keyed<Thing1, &dyn Thing>>, _thing2: Vec<Keyed<Thing2, &mut dyn Thing>>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("let __di_0 = sp . get_by_key :: < Thing1 , dyn Thing > () ;"));
+        assert!(result.contains("let __di_1 = sp . get_all_by_key_mut :: < Thing2 , dyn Thing > ()"));
+        assert!(result.contains("di :: ServiceCardinality :: ZeroOrOne"));
+        assert!(result.contains("di :: ServiceCardinality :: ZeroOrMore"));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_keyed_and_owned_keyed_service_more_than_once() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl CatInTheHat {
+                fn new(_owned: KeyedRef<Thing1, dyn Thing>, _borrowed: Keyed<Thing1, &dyn Thing>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("This service is resolved more than once."));
+    }
+
+    #[test]
+    fn attribute_should_allow_same_service_with_different_keys() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl CatInTheHat {
+                fn new(_thing1: Keyed<Thing1, &dyn Thing>, _thing2: Keyed<Thing2, &dyn Thing>, _any: &dyn Thing) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(!result.contains("compile_error"));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_keyed_without_borrow() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl CatInTheHat {
+                fn new(_thing1: Keyed<Thing1, Ref<dyn Thing>>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("Keyed requires a key and a borrowed service, such as Keyed<K, &T>"));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_keyed_field() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(r#"struct Foo<'a> { thing: Keyed<Thing1, &'a dyn Thing> }"#).unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("The borrow cannot outlive the function."));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_keyed_service_provider() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_sp: Keyed<Thing1, &ServiceProvider>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
         assert!(result.contains("ServiceProvider can only be borrowed as &ServiceProvider."));
     }
 }

@@ -7,6 +7,7 @@ pub(crate) struct Aliases {
     pub ref_mut: Option<String>,
     pub keyed_ref: Option<String>,
     pub keyed_ref_mut: Option<String>,
+    pub keyed: Option<String>,
 }
 
 impl Aliases {
@@ -16,6 +17,7 @@ impl Aliases {
             ref_mut: None,
             keyed_ref: None,
             keyed_ref_mut: None,
+            keyed: None,
         }
     }
 }

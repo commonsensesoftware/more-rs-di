@@ -41,15 +41,21 @@ For more information see [macros](macros.md).
 reference-counted pointer. This is more idiomatic when the dependency is only needed while the struct is being
 constructed.
 
-| Argument           | Resolves                        |
-| ------------------ | ------------------------------- |
-| `&T`               | `Ref<T>`                        |
-| `&mut T`           | `RefMut<T>`                     |
-| `Option<&T>`       | `Option<Ref<T>>`                |
-| `Option<&mut T>`   | `Option<RefMut<T>>`             |
-| `Vec<&T>`          | `Iterator<Item = Ref<T>>`       |
-| `Vec<&mut T>`      | `Iterator<Item = RefMut<T>>`    |
-| `&ServiceProvider` | the resolving `ServiceProvider` |
+| Argument                   | Resolves                             |
+| -------------------------- | ------------------------------------ |
+| `&T`                       | `Ref<T>`                             |
+| `&mut T`                   | `RefMut<T>`                          |
+| `Option<&T>`               | `Option<Ref<T>>`                     |
+| `Option<&mut T>`           | `Option<RefMut<T>>`                  |
+| `Vec<&T>`                  | `Iterator<Item = Ref<T>>`            |
+| `Vec<&mut T>`              | `Iterator<Item = RefMut<T>>`         |
+| `Keyed<K, &T>`             | `KeyedRef<K, T>`                     |
+| `Keyed<K, &mut T>`         | `KeyedRefMut<K, T>`                  |
+| `Option<Keyed<K, &T>>`     | `Option<KeyedRef<K, T>>`             |
+| `Option<Keyed<K, &mut T>>` | `Option<KeyedRefMut<K, T>>`          |
+| `Vec<Keyed<K, &T>>`        | `Iterator<Item = KeyedRef<K, T>>`    |
+| `Vec<Keyed<K, &mut T>>`    | `Iterator<Item = KeyedRefMut<K, T>>` |
+| `&ServiceProvider`         | the resolving `ServiceProvider`      |
 
 ```rust
 use di::*;
@@ -79,6 +85,30 @@ The resolved services are temporaries that are dropped as soon as the injection 
 **cannot** outlive the function. The compiler will reject a constructor that attempts to store a borrowed service, and
 `#[injectable]` will reject a borrowed reference used as a struct field.
 
+A [keyed service](registration.md#keyed-services) is borrowed with [`Keyed`], which is the borrowed counterpart of
+[`KeyedRef`]. The key remains part of the function signature, so the compiler still enforces the key and service type
+as a pair. `Keyed<K, &T>` dereferences to `T` and `Keyed<K, &mut T>` also mutably dereferences to `T`.
+
+```rust
+use di::*;
+
+pub mod key {
+    pub struct Thing1;
+    pub struct Thing2;
+}
+
+pub struct CatInTheHat;
+
+#[injectable]
+impl CatInTheHat {
+    fn new(thing1: Keyed<key::Thing1, &dyn Thing>, mut thing2: Keyed<key::Thing2, &mut dyn Thing>) -> Self {
+        thing1.speak();
+        thing2.make_mess();
+        Self
+    }
+}
+```
+
 Every service is resolved _before_ any service is borrowed. A service that is resolved for one argument can therefore
 mutably borrow the same service that another argument borrows (e.g. `fn new(bar: &mut Bar, foo: &Foo)` where `Foo`
 also borrows `&mut Bar`). Each mutable borrow is acquired just before the function is invoked and released when it
@@ -99,6 +129,7 @@ User-defined type aliases are usually not a problem for a library. When you use 
 | `ref-mut`       | `RefMut`      |
 | `keyed-ref`     | `KeyedRef`    |
 | `keyed-ref-mut` | `KeyedRefMut` |
+| `keyed`         | `Keyed`       |
 
 For example, if you prefer the prefix `Svc`, you can remap them all as follows:
 
@@ -108,6 +139,7 @@ ref = "Svc"
 ref-mut = "SvcMut"
 keyed-ref = "KeyedSvc"
 keyed-ref-mut = "KeyedSvcMut"
+keyed = "KeyedSvcBorrow"
 ```
 
 You are still required define the aliases in your library or application:
@@ -117,6 +149,7 @@ type Svc<T> = Ref<T>;
 type SvcMut<T> = RefMut<T>;
 type KeyedSvc<K,T> = KeyedRef<K,T>;
 type KeyedSvcMut<K,T> = KeyedRefMut<K,T>;
+type KeyedSvcBorrow<K,R> = Keyed<K,R>;
 ```
 
 The only constraints are that the aliases you define must have the same number of generic type arguments. You are not required to use the built-in aliases.

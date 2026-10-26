@@ -49,7 +49,7 @@ mod validation;
 pub use collection::ServiceCollection;
 pub use dependency::{ServiceCardinality, ServiceDependency};
 pub use description::{ServiceDescriptor, ServiceLifetime};
-pub use keyed::{KeyedRef, KeyedRefMut};
+pub use keyed::{Keyed, KeyedRef, KeyedRefMut};
 pub use provider::{ScopedServiceProvider, ServiceProvider};
 pub use r#type::Type;
 pub use validation::{validate, ValidationError};
