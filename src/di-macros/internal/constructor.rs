@@ -1,4 +1,4 @@
-use super::{CallSite, InjectedCallSite};
+use super::{CallSite, CallSiteKind, InjectedCallSite};
 use proc_macro2::{Ident, Span};
 use syn::punctuated::Punctuated;
 use syn::{spanned::Spanned, Attribute, Error, FnArg, ImplItem, ItemImpl, Meta, Path, Result, Signature, Token};
@@ -81,7 +81,7 @@ impl Constructor {
 
         for input in ctor.inputs.iter() {
             let callsite = match input {
-                FnArg::Typed(ref type_) => CallSite::visit(&type_.ty, false)?,
+                FnArg::Typed(ref type_) => CallSite::visit(&type_.ty, CallSiteKind::Argument)?,
                 _ => {
                     return Err(Error::new(
                         input.span(),

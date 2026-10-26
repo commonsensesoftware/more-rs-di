@@ -14,13 +14,13 @@ mod injection;
 mod injector;
 
 pub(crate) use attribute::InjectableAttribute;
-pub(crate) use callsite::CallSite;
+pub(crate) use callsite::{CallSite, CallSiteKind};
 pub(crate) use constructor::Constructor;
 pub(crate) use context::{CallSiteContext, CallSiteContextBuilder};
 pub(crate) use derive::{DeriveContext, MacroTarget};
 pub(crate) use derive_trait::InjectableTrait;
 pub(crate) use fields::Fields;
-pub(crate) use inject_borrow::{BorrowCardinality, BorrowInjector};
+pub(crate) use inject_borrow::{Borrow, BorrowCardinality, BorrowInjector};
 pub(crate) use inject_default::DefaultInjector;
 pub(crate) use inject_provider::ServiceProviderInjector;
 pub(crate) use inject_struct::StructInjector;

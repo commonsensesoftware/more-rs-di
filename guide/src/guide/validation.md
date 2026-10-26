@@ -94,11 +94,23 @@ impl Bar {
 }
 ```
 
-There is no way to express this restriction as a compile-time invariant, so it is enforced when the [`ServiceProvider`]
-is built. If the same service were allowed, the second, mutable borrow of a singleton or scoped `Foo` would panic at
-runtime. Even when resolving an owned `Ref<T>` is harmless, a duplicate is redundant: a singleton or scoped service
-resolves the same instance, which can simply be cloned, and `Vec<Ref<T>>` already contains the last registered service
-resolved by `Ref<T>`.
+If the same service were allowed, the second, mutable borrow of a singleton or scoped `Foo` would panic at runtime. Even
+when resolving an owned `Ref<T>` is harmless, a duplicate is redundant: a singleton or scoped service resolves the same
+instance, which can simply be cloned, and `Vec<Ref<T>>` already contains the last registered service resolved by
+`Ref<T>`.
+
+`#[injectable]` rejects a duplicate at compile time. A duplicate that is written the same way is reported as:
+
+```text
+error: This service is resolved more than once. A service can only be resolved once per call site; consider
+       registering it with a key.
+```
+
+A duplicate that is only the same after a type alias or path is resolved, such as `&mut Foo` and `&mut crate::Foo`, is
+reported by the compiler as a conflicting implementation of `InjectOnce`. A service that depends on a generic type
+parameter (e.g. `&T`) cannot be checked at compile time because it might be any other service. Dependencies that are
+specified by hand with `depends_on`, as well as generic services, are still checked when the [`ServiceProvider`] is
+built.
 
 The rule considers the complete [`Type`], including its key and mutability, but not its [`ServiceCardinality`]. `&T` and
 `&mut T` (or `Ref<T>` and `RefMut<T>`) resolve different services and can be used together. `Ref<T>`, `Option<Ref<T>>`,

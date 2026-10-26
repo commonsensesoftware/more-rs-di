@@ -7,7 +7,7 @@ impl InjectionStrategy for DefaultInjector {
     fn inject(&self, _context: &CallSiteContext) -> InjectedCallSite {
         InjectedCallSite {
             resolve: quote! { Default::default() },
-            dependency: None,
+            ..Default::default()
         }
     }
 }

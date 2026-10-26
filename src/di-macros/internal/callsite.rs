@@ -12,6 +12,12 @@ use crate::alias::{try_get_aliases, Aliases};
 
 const UNSUPPORTED_TYPE: &str = "Injection is unsupported for the specified type.";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CallSiteKind {
+    Argument,
+    Field,
+}
+
 pub struct CallSite;
 
 struct KnownType {
@@ -29,11 +35,11 @@ impl KnownType {
 }
 
 impl CallSite {
-    pub fn visit(callsite: &Type, field: bool) -> Result<InjectedCallSite> {
+    pub fn visit(callsite: &Type, kind: CallSiteKind) -> Result<InjectedCallSite> {
         let types = Self::get_known_types();
 
         if let Some((reference, cardinality)) = Self::try_visit_borrow(callsite) {
-            return if field {
+            return if kind == CallSiteKind::Field {
                 Err(Error::new(
                     callsite.span(),
                     "A borrowed reference can only be injected as a function argument. \
@@ -45,7 +51,7 @@ impl CallSite {
         }
 
         let context = Self::new_context(callsite, &types)?;
-        let strategy = Self::get_strategy(callsite, &types, &context, field)?;
+        let strategy = Self::get_strategy(callsite, &types, &context, kind)?;
         Ok(strategy.inject(&context))
     }
 
@@ -92,19 +98,25 @@ impl CallSite {
                     } else {
                         Ok(InjectedCallSite {
                             resolve: quote! { sp },
-                            dependency: None,
+                            ..Default::default()
                         })
                     }
-                } else if known_types.iter().any(|t| name == &t.name)
-                    || ["Option", "Vec", "Lazy", "RefCell", "RwLock", "ScopedServiceProvider"]
-                        .iter()
-                        .any(|t| name == t)
-                {
+                } else if let Some(known_type) = known_types.iter().find(|t| name == &t.name) {
+                    let hint = if known_type.mutable { "&T" } else { "&mut T" };
                     Err(Error::new(
                         reference.elem.span(),
-                        "A borrowed service must be a trait or struct, such as &T, \
-                                  &mut T, Option<&T>, or Vec<&T>.",
+                        format!("{name} cannot be borrowed. Borrow the service itself, such as {hint} instead of &{name}<T>."),
                     ))
+                } else if name == "Option" || name == "Vec" {
+                    Err(Error::new(
+                        reference.elem.span(),
+                        format!("{name} cannot be borrowed. Did you mean {name}<&T>?"),
+                    ))
+                } else if ["Lazy", "RefCell", "RwLock", "ScopedServiceProvider"]
+                    .iter()
+                    .any(|t| name == t)
+                {
+                    Err(Error::new(reference.elem.span(), format!("{name} cannot be borrowed.")))
                 } else {
                     Ok(BorrowInjector::new(struct_, mutable, cardinality).inject())
                 }
@@ -160,7 +172,7 @@ impl CallSite {
         arg: &Type,
         known_types: &Vec<KnownType>,
         context: &CallSiteContext<'a>,
-        allow_default: bool,
+        kind: CallSiteKind,
     ) -> Result<Box<dyn InjectionStrategy + 'a>> {
         let args = Self::visit_first_of(context, known_types);
         let count = args.len();
@@ -199,7 +211,7 @@ impl CallSite {
             || context.type_.path.segments.last().unwrap().ident == Ident::new("ServiceProvider", Span::call_site())
         {
             Ok(Box::new(ServiceProviderInjector))
-        } else if allow_default {
+        } else if kind == CallSiteKind::Field {
             Ok(Box::new(DefaultInjector))
         } else {
             Err(Error::new(context.type_.span(), UNSUPPORTED_TYPE))

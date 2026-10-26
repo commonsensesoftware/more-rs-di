@@ -378,7 +378,12 @@ mod test {
             ". depends_on (di :: ServiceDependency :: new (di :: Type :: of :: < dyn Foo > () , di :: ServiceCardinality :: ExactlyOne)) ",
             ". depends_on (di :: ServiceDependency :: new (di :: Type :: of :: < dyn Bar > () , di :: ServiceCardinality :: ZeroOrOne)) ",
             "} ",
-            "}");
+            "} ",
+            "const _ : () = { ",
+            "trait InjectOnce < T : ? Sized > { } ",
+            "impl InjectOnce < dyn Foo > for ThingImpl { } ",
+            "impl InjectOnce < dyn Bar > for ThingImpl { } ",
+            "} ;");
 
         assert_eq!(expected, result.to_string());
     }
@@ -581,13 +586,28 @@ mod test {
             "fn inject (lifetime : di :: ServiceLifetime) -> di :: InjectBuilder { ",
             "di :: InjectBuilder :: new (",
             "di :: Activator :: new :: < Self , Self > (",
-            "| sp : & di :: ServiceProvider | di :: Ref :: new (Self :: new (& * sp . get_required :: < Bar > () , & mut * di :: borrow_mut (& sp . get_required_mut :: < dyn Baz > ()))) , ",
-            "| sp : & di :: ServiceProvider | di :: RefMut :: new (Self :: new (& * sp . get_required :: < Bar > () , & mut * di :: borrow_mut (& sp . get_required_mut :: < dyn Baz > ())) . into ())) , ",
+            "| sp : & di :: ServiceProvider | { ",
+            "let __di_0 = sp . get_required :: < Bar > () ; ",
+            "let __di_1 = sp . get_required_mut :: < dyn Baz > () ; ",
+            "let __di_self = Self :: new (& * __di_0 , & mut * di :: __private :: borrow_mut (& __di_1)) ; ",
+            "di :: Ref :: new (__di_self) ",
+            "} , ",
+            "| sp : & di :: ServiceProvider | { ",
+            "let __di_0 = sp . get_required :: < Bar > () ; ",
+            "let __di_1 = sp . get_required_mut :: < dyn Baz > () ; ",
+            "let __di_self = Self :: new (& * __di_0 , & mut * di :: __private :: borrow_mut (& __di_1)) ; ",
+            "di :: RefMut :: new (__di_self . into ()) ",
+            "}) , ",
             "lifetime) ",
             ". depends_on (di :: ServiceDependency :: new (di :: Type :: of :: < Bar > () , di :: ServiceCardinality :: ExactlyOne)) ",
             ". depends_on (di :: ServiceDependency :: new (di :: Type :: of :: < di :: Mut < dyn Baz > > () , di :: ServiceCardinality :: ExactlyOne)) ",
             "} ",
-            "}");
+            "} ",
+            "const _ : () = { ",
+            "trait InjectOnce < T : ? Sized > { } ",
+            "impl InjectOnce < Bar > for FooImpl { } ",
+            "impl InjectOnce < di :: Mut < dyn Baz > > for FooImpl { } ",
+            "} ;");
 
         assert_eq!(expected, result.to_string());
     }
@@ -649,7 +669,76 @@ mod test {
 
         // assert
         assert!(result.contains("compile_error"));
-        assert!(result.contains("A borrowed service must be a trait or struct"));
+        assert!(result.contains("Ref cannot be borrowed. Borrow the service itself, such as &T instead of &Ref<T>."));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_same_service_more_than_once() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_first: &mut Bar, _second: Option<RefMut<Bar>>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("compile_error"));
+        assert!(result.contains("This service is resolved more than once."));
+    }
+
+    #[test]
+    fn attribute_should_allow_shared_and_mutable_borrow_of_same_type() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_shared: &Bar, _mutable: &mut Bar) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(!result.contains("compile_error"));
+    }
+
+    #[test]
+    fn attribute_should_not_check_generic_service_for_duplicates() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl<T: 'static> FooImpl<T> {
+                fn new(_generic: &T, _bar: &Bar, _baz: &Baz) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(!result.contains("InjectOnce < T >"));
+        assert!(result.contains("impl < T : 'static > InjectOnce < Bar > for FooImpl < T >"));
+        assert!(result.contains("impl < T : 'static > InjectOnce < Baz > for FooImpl < T >"));
     }
 
     #[test]

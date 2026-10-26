@@ -1,8 +1,9 @@
 use crate::RefMut;
 use cfg_if::cfg_if;
 
-// borrow_mut is public only for code generation in the proc macro. the macro can detect a mutable borrow (e.g. &mut T),
-// but it doesn't know which type is behind Mut<T> because that is determined by the 'async' feature.
+// borrow_mut is exported through di::__private only for code generation in the proc macro. the macro can detect a
+// mutable borrow (e.g. &mut T), but it doesn't know which type is behind Mut<T> because that is determined by the
+// 'async' feature.
 
 cfg_if! {
     if #[cfg(feature = "async")] {
