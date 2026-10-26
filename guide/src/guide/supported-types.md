@@ -79,11 +79,13 @@ The resolved services are temporaries that are dropped as soon as the injection 
 **cannot** outlive the function. The compiler will reject a constructor that attempts to store a borrowed service, and
 `#[injectable]` will reject a borrowed reference used as a struct field.
 
-A mutable borrow is acquired when the service is resolved and released when the function returns. Resolving the same
-service more than once in a single injection constructor is rejected by
-[validation](validation.md#duplicate-dependencies) when the [`ServiceProvider`] is built. Mutably borrowing a singleton
-or scoped service while it is borrowed elsewhere will panic in the same way that `RefCell::borrow_mut` would (with
-`RwLock`, when the **async** feature is enabled, it may panic or deadlock).
+Every service is resolved _before_ any service is borrowed. A service that is resolved for one argument can therefore
+mutably borrow the same service that another argument borrows (e.g. `fn new(bar: &mut Bar, foo: &Foo)` where `Foo`
+also borrows `&mut Bar`). Each mutable borrow is acquired just before the function is invoked and released when it
+returns. Resolving the same service more than once in a single injection constructor is a
+[compile error](validation.md#duplicate-dependencies). Mutably borrowing a singleton or scoped service while it is
+borrowed elsewhere, such as by calling `Lazy::value` inside the injection constructor, will panic in the same way that
+`RefCell::borrow_mut` would (with `RwLock`, when the **async** feature is enabled, it may panic or deadlock).
 
 ## Custom Type Aliases
 
@@ -93,10 +95,10 @@ User-defined type aliases are usually not a problem for a library. When you use 
 
 | Key             | Default Alias |
 |---------------- | --------------|
-| `ref`              | `Ref`                           |
-| `ref-mut`          | `RefMut`                        |
-| `keyed-ref`        | `KeyedRef`                      |
-| `keyed-ref-mut`    | `KeyedRefMut`                   |
+| `ref`           | `Ref`         |
+| `ref-mut`       | `RefMut`      |
+| `keyed-ref`     | `KeyedRef`    |
+| `keyed-ref-mut` | `KeyedRefMut` |
 
 For example, if you prefer the prefix `Svc`, you can remap them all as follows:
 

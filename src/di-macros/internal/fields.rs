@@ -1,4 +1,4 @@
-use super::{CallSite, InjectedCallSite};
+use super::{CallSite, CallSiteKind, InjectedCallSite};
 use syn::{ItemStruct, Result};
 
 pub struct Fields;
@@ -12,14 +12,14 @@ impl Fields {
                 callsites = Vec::with_capacity(fields.named.len());
 
                 for field in &fields.named {
-                    callsites.push(CallSite::visit(&field.ty, true)?);
+                    callsites.push(CallSite::visit(&field.ty, CallSiteKind::Field)?);
                 }
             }
             syn::Fields::Unnamed(fields) => {
                 callsites = Vec::with_capacity(fields.unnamed.len());
 
                 for field in &fields.unnamed {
-                    callsites.push(CallSite::visit(&field.ty, true)?);
+                    callsites.push(CallSite::visit(&field.ty, CallSiteKind::Field)?);
                 }
             }
             syn::Fields::Unit => {

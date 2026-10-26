@@ -60,6 +60,11 @@ pub use di_macros::inject;
 /// service only lives for the duration of the injected function; therefore,
 /// a borrow cannot outlive the function and cannot be used for a field.
 ///
+/// A service can only be resolved once per call site. `Ref<T>`, `Option<Ref<T>>`,
+/// `Vec<Ref<T>>`, `Lazy<Ref<T>>`, and `&T` all resolve the same service, whereas
+/// `&T` and `&mut T` resolve different services. Resolving the same service more
+/// than once is a compile error.
+///
 /// `Ref<T>` is a type alias for `Rc<T>` or `Arc<T>` and `RefMut<T>` is a
 /// type alias for `Rc<RefCell<T>>` or `Arc<RwLock<T>>` depending on whether
 /// the **async** feature is activated; therefore, `Rc<T>` and `Arc<T>`

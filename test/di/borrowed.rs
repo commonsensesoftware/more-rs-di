@@ -105,21 +105,24 @@ impl<T: Clone + Send + Sync + 'static> BorrowedGeneric<T> {
     }
 }
 
-pub struct BorrowedTwice;
+pub struct IncrementsSeed(usize);
 
 #[injectable]
-impl BorrowedTwice {
-    fn new(_first: &Seed, _second: &Seed) -> Self {
-        Self
+impl IncrementsSeed {
+    fn new(seed: &mut Seed) -> Self {
+        seed.0 += 1;
+        Self(seed.0)
     }
 }
 
-pub struct BorrowedTwiceMut;
+// IncrementsSeed also mutably borrows Seed. it must be fully resolved before Seed is borrowed here
+pub struct BorrowedTransitively(usize, usize);
 
 #[injectable]
-impl BorrowedTwiceMut {
-    fn new(_first: &mut Seed, _second: Option<&mut Seed>) -> Self {
-        Self
+impl BorrowedTransitively {
+    fn new(seed: &mut Seed, other: &IncrementsSeed) -> Self {
+        seed.0 += 1;
+        Self(other.0, seed.0)
     }
 }
 
@@ -285,37 +288,20 @@ fn validate_should_report_missing_borrowed_dependency() {
 }
 
 #[test]
-fn validate_should_report_same_borrowed_dependency_more_than_once() {
+fn inject_should_resolve_dependencies_before_mutable_borrow() {
     // arrange
-    let mut services = ServiceCollection::new();
-
-    services.add(Seed::singleton()).add(BorrowedTwice::transient());
-
-    // act
-    let result = services.build_provider();
-
-    // assert
-    assert!(result
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("resolves dependent service 'more_di_tests::borrowed::Seed' more than once"));
-}
-
-#[test]
-fn validate_should_report_same_mutably_borrowed_dependency_more_than_once() {
-    // arrange
-    let mut services = ServiceCollection::new();
-
-    services
+    let provider = ServiceCollection::new()
         .add(Seed::singleton().as_mut())
-        .add(BorrowedTwiceMut::transient());
+        .add(IncrementsSeed::transient())
+        .add(BorrowedTransitively::transient())
+        .build_provider()
+        .unwrap();
 
     // act
-    let result = services.build_provider();
+    let svc = provider.get_required::<BorrowedTransitively>();
 
     // assert
-    assert!(result.err().unwrap().to_string().contains("more than once"));
+    assert_eq!((svc.0, svc.1), (1, 2));
 }
 
 #[test]

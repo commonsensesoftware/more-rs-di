@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use di::{inject, injectable, lazy::Lazy, Ref};
+use di::{exactly_one, inject, injectable, lazy::Lazy, transient_as_self, zero_or_one, Ref, ServiceDescriptorBuilder};
 use std::marker::PhantomData;
 
 // demonstrates using a user-defined alias for Ref<T>
@@ -111,11 +111,16 @@ pub struct NormalStruct {
 #[injectable]
 pub struct Record(pub Ref<UnitStruct>, pub Lazy<Ref<Bar>>, pub usize);
 
-// invalid: the same type cannot be resolved more than once at the same call site
-#[injectable]
-pub struct DuplicateStruct {
-    pub unit: Ref<UnitStruct>,
-    pub lazy: Lazy<Ref<UnitStruct>>,
+// #[injectable] rejects resolving the same type more than once at compile time; therefore, the dependencies must be
+// specified by hand to exercise the equivalent runtime validation
+pub struct DuplicateStruct;
+
+impl DuplicateStruct {
+    pub fn transient() -> ServiceDescriptorBuilder<Self, Self> {
+        transient_as_self::<Self>()
+            .depends_on(exactly_one::<UnitStruct>())
+            .depends_on(zero_or_one::<UnitStruct>())
+    }
 }
 
 pub struct UnqualifiedConditional(Ref<Bar>);

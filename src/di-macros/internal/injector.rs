@@ -1,4 +1,5 @@
 use super::{CallSiteContext, InjectedCallSite, InjectionStrategy};
+use proc_macro2::TokenStream;
 use quote::{quote, ToTokens};
 use syn::TypePath;
 
@@ -7,6 +8,22 @@ pub trait CallSiteInjector<'a> {
 
     fn key(&self) -> Option<&'a TypePath> {
         None
+    }
+
+    // Ref<T>, Option<Ref<T>>, Vec<Ref<T>>, and Lazy<Ref<T>> all resolve the same service
+    fn identity(&self, context: &CallSiteContext) -> TokenStream {
+        let svc = self.service();
+        let svc = if context.mutable {
+            quote! { di::Mut<#svc> }
+        } else {
+            svc.to_token_stream()
+        };
+
+        if let Some(key) = self.key() {
+            quote! { di::KeyedRef<#key, #svc> }
+        } else {
+            svc
+        }
     }
 
     fn optional(&self, context: &CallSiteContext) -> InjectedCallSite {
@@ -36,6 +53,7 @@ pub trait CallSiteInjector<'a> {
                         di::Type::keyed::<#key, #svc>(),
                         di::ServiceCardinality::ZeroOrOne) })
                 },
+                ..Default::default()
             }
         } else {
             InjectedCallSite {
@@ -61,6 +79,7 @@ pub trait CallSiteInjector<'a> {
                         di::Type::of::<#svc>(),
                         di::ServiceCardinality::ZeroOrOne) })
                 },
+                ..Default::default()
             }
         }
     }
@@ -92,6 +111,7 @@ pub trait CallSiteInjector<'a> {
                         di::Type::keyed::<#key, #svc>(),
                         di::ServiceCardinality::ExactlyOne) })
                 },
+                ..Default::default()
             }
         } else {
             InjectedCallSite {
@@ -117,6 +137,7 @@ pub trait CallSiteInjector<'a> {
                        di::Type::of::<#svc>(),
                        di::ServiceCardinality::ExactlyOne) })
                 },
+                ..Default::default()
             }
         }
     }
@@ -154,6 +175,7 @@ pub trait CallSiteInjector<'a> {
                        di::Type::keyed::<#key, #svc>(),
                        di::ServiceCardinality::ZeroOrMore) })
                 },
+                ..Default::default()
             }
         } else {
             InjectedCallSite {
@@ -185,6 +207,7 @@ pub trait CallSiteInjector<'a> {
                         di::Type::of::<#svc>(),
                         di::ServiceCardinality::ZeroOrMore) })
                 },
+                ..Default::default()
             }
         }
     }
@@ -195,12 +218,15 @@ where
     T: CallSiteInjector<'a>,
 {
     fn inject(&self, context: &CallSiteContext) -> InjectedCallSite {
-        if context.optional {
+        let mut callsite = if context.optional {
             self.optional(context)
         } else if context.many {
             self.many(context)
         } else {
             self.required(context)
-        }
+        };
+
+        callsite.identity = Some(self.identity(context));
+        callsite
     }
 }

@@ -72,19 +72,26 @@ trait ValidationRule<'a> {
 
 struct MissingRequiredType<'a> {
     lookup: &'a HashMap<&'a Type, Vec<&'a ServiceDescriptor>>,
+    reported: HashSet<&'a Type>,
 }
 
 impl<'a> MissingRequiredType<'a> {
     fn new(lookup: &'a HashMap<&'a Type, Vec<&'a ServiceDescriptor>>) -> Self {
-        Self { lookup }
+        Self {
+            lookup,
+            reported: HashSet::new(),
+        }
     }
 }
 
 impl<'a> ValidationRule<'a> for MissingRequiredType<'a> {
     fn evaluate(&mut self, descriptor: &'a ServiceDescriptor, results: &mut Vec<ValidationResult>) {
+        self.reported.clear();
+
         for dependency in descriptor.dependencies() {
             if dependency.cardinality() == ServiceCardinality::ExactlyOne
                 && !self.lookup.contains_key(dependency.injected_type())
+                && self.reported.insert(dependency.injected_type())
             {
                 results.push(ValidationResult::fail(format!(
                     "Service '{}' requires dependent service {}, which has not be registered",
@@ -99,6 +106,7 @@ impl<'a> ValidationRule<'a> for MissingRequiredType<'a> {
 struct CircularDependency<'a> {
     lookup: &'a HashMap<&'a Type, Vec<&'a ServiceDescriptor>>,
     visited: HashSet<&'a Type>,
+    checked: HashSet<&'a Type>,
     queue: Vec<&'a ServiceDependency>,
 }
 
@@ -107,6 +115,7 @@ impl<'a> CircularDependency<'a> {
         Self {
             lookup,
             visited: HashSet::new(),
+            checked: HashSet::new(),
             queue: Vec::new(),
         }
     }
@@ -142,7 +151,13 @@ impl<'a> CircularDependency<'a> {
 
 impl<'a> ValidationRule<'a> for CircularDependency<'a> {
     fn evaluate(&mut self, descriptor: &'a ServiceDescriptor, results: &mut Vec<ValidationResult>) {
+        self.checked.clear();
+
         for dependency in descriptor.dependencies() {
+            if !self.checked.insert(dependency.injected_type()) {
+                continue;
+            }
+
             self.visited.clear();
             self.visited.insert(descriptor.service_type());
             self.check_dependency_graph(descriptor, dependency, results);

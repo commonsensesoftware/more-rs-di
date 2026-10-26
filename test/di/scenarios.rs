@@ -283,7 +283,7 @@ fn service_descriptor_should_include_duplicate_dependencies() {
     // arrange
 
     // act
-    let descriptor = structs::DuplicateStruct::transient().build();
+    let descriptor = structs::DuplicateStruct::transient().from(|_| Ref::new(structs::DuplicateStruct));
 
     // assert
     assert_eq!(descriptor.dependencies().len(), 2);
@@ -296,7 +296,7 @@ fn validate_should_report_type_resolved_more_than_once() {
 
     services
         .add(structs::UnitStruct::transient())
-        .add(structs::DuplicateStruct::transient());
+        .add(structs::DuplicateStruct::transient().from(|_| Ref::new(structs::DuplicateStruct)));
 
     // act
     let result = services.build_provider();

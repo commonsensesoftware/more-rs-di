@@ -11,7 +11,7 @@ impl InjectionStrategy for ServiceProviderInjector {
             } else {
                 quote! { sp.clone() }
             },
-            dependency: None,
+            ..Default::default()
         }
     }
 }
