@@ -121,7 +121,10 @@ borrowed elsewhere, such as by calling `Lazy::value` inside the injection constr
 
 >These features are only available if the **alias** feature is activated
 
-User-defined type aliases are usually not a problem for a library. When you use the `#[injectable]` attribute macro, however, it becomes important because the macro needs to understand the call site that it inspects so that it can generate the appropriate code. To overcome this limitation, you can define a custom mapping in the crate dependency configuration using the `aliases` table with the following keys:
+User-defined type aliases are usually not a problem for a library. When you use the `#[injectable]` attribute macro,
+however, it becomes important because the macro needs to understand the call site that it inspects so that it can
+generate the appropriate code. To overcome this limitation, you can define a custom mapping in the
+`[package.metadata.more-di.aliases]` table of your `Cargo.toml` with the following keys:
 
 | Key             | Default Alias |
 |---------------- | --------------|
@@ -134,7 +137,7 @@ User-defined type aliases are usually not a problem for a library. When you use 
 For example, if you prefer the prefix `Svc`, you can remap them all as follows:
 
 ```toml
-[dependencies.more-di.aliases]
+[package.metadata.more-di.aliases]
 ref = "Svc"
 ref-mut = "SvcMut"
 keyed-ref = "KeyedSvc"
@@ -163,18 +166,25 @@ You are not required to alias every type. If all of your services are read-only 
 
 ```toml
 [dependencies]
-more-di = { version = "2.0", features = ["alias"], aliases { ref = "Sr" } }
+more-di = { version = "3.3", features = ["alias"] }
+
+[package.metadata.more-di]
+aliases = { ref = "Sr" }
 ```
 
-The type aliasing feature comes from the `more-di-macros` crate; however, the `more-di` crate is the dependency that most consumers will reference directly.
-You can apply the `aliases` table to either the `more-di` or `more-di-macros` dependency configuration. If you specify both, `more-di` takes precedence.
+Cargo reserves `[package.metadata]` for tools, so the configuration does not produce any warnings. For backward
+compatibility, the `aliases` table can also be applied to the `more-di` or `more-di-macros` dependency configuration
+(e.g. `[dependencies.more-di.aliases]`), which is only considered when `[package.metadata.more-di.aliases]` is not
+defined. If you specify both dependencies, `more-di` takes precedence. Cargo does not recognize the `aliases` key in a
+dependency, however, so it reports `unused manifest key` as a warning.
 
 ### Backward Compatibility
 
-In previous library versions, the primary type alias was `ServiceRef`. This added a lot of unnecessary verbosity that becomes prolific in your code. `Ref` is considerably
-more succinct and even the qualified form `di::Ref` is shorter, yet unambiguous. To facilitate a smooth upgrade to newer versions, the `ServiceRef` type alias is
-still automatically recognized without enabling the **alias** feature nor explicitly configuring the mapping with `key = "ServiceRef"`. The only requirement is that you
-must define the alias in your library or application.
+In previous library versions, the primary type alias was `ServiceRef`. This added a lot of unnecessary verbosity that
+becomes prolific in your code. `Ref` is considerably more succinct and even the qualified form `di::Ref` is shorter,
+yet unambiguous. To facilitate a smooth upgrade to newer versions, the `ServiceRef` type alias is always recognized,
+whether or not the **alias** feature is enabled or other aliases are configured. You do not need to configure the
+mapping with `ref = "ServiceRef"`. The only requirement is that you must define the alias in your library or application.
 
 ```rust
 type ServiceRef<T> = Ref<T>;
