@@ -264,6 +264,28 @@ mod test {
     }
 
     #[test]
+    fn attribute_should_inject_legacy_service_ref_dependency() {
+        // arrange
+        let metadata = TokenStream::from_str(r#"Foo"#).unwrap();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_bar: ServiceRef<dyn Bar>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("Self :: new (sp . get_required :: < dyn Bar > ())"));
+    }
+
+    #[test]
     fn attribute_should_inject_optional_dependency() {
         // arrange
         let metadata = TokenStream::from_str(r#"Foo"#).unwrap();

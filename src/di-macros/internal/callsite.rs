@@ -52,7 +52,7 @@ impl KnownType {
 
 impl CallSite {
     pub fn visit(callsite: &Type, kind: CallSiteKind) -> Result<InjectedCallSite> {
-        let aliases = try_get_aliases().unwrap_or_else(Aliases::legacy);
+        let aliases = try_get_aliases().unwrap_or_default();
         let types = Self::get_known_types(&aliases);
         let keyed_types = Self::get_keyed_types(&aliases);
 
@@ -205,6 +205,8 @@ impl CallSite {
             KnownType::new("KeyedRef", true),
             KnownType::new("RefMut", false),
             KnownType::new("KeyedRefMut", false),
+            // the primary alias in previous versions; always recognized for backward compatibility
+            KnownType::new("ServiceRef", true),
         ];
 
         Self::merge_type_aliases(&mut types, aliases);
