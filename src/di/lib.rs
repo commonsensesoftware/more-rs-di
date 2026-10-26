@@ -82,6 +82,9 @@ cfg_if! {
 
         #[cfg_attr(docsrs, doc(cfg(feature = "inject")))]
         pub use inject::{InjectBuilder, Injectable, inject, injectable};
+
+        #[doc(hidden)]
+        pub use inject::borrow_mut;
     }
 }
 

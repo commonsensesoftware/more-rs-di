@@ -46,6 +46,20 @@ pub use di_macros::inject;
 /// * `ServiceProvider`
 /// * `ScopedServiceProvider`
 ///
+/// An injected function argument may also borrow a service:
+///
+/// * `&T`
+/// * `&mut T`
+/// * `Option<&T>`
+/// * `Option<&mut T>`
+/// * `Vec<&T>`
+/// * `Vec<&mut T>`
+/// * `&ServiceProvider`
+///
+/// `&T` resolves `Ref<T>` and `&mut T` resolves `RefMut<T>`. The resolved
+/// service only lives for the duration of the injected function; therefore,
+/// a borrow cannot outlive the function and cannot be used for a field.
+///
 /// `Ref<T>` is a type alias for `Rc<T>` or `Arc<T>` and `RefMut<T>` is a
 /// type alias for `Rc<RefCell<T>>` or `Arc<RwLock<T>>` depending on whether
 /// the **async** feature is activated; therefore, `Rc<T>` and `Arc<T>`

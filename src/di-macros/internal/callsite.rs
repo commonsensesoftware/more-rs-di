@@ -1,9 +1,12 @@
 use super::{
-    CallSiteContext, CallSiteContextBuilder, DefaultInjector, InjectedCallSite, InjectionStrategy,
-    ServiceProviderInjector, StructInjector, TraitInjector,
+    BorrowCardinality, BorrowInjector, CallSiteContext, CallSiteContextBuilder, DefaultInjector, InjectedCallSite,
+    InjectionStrategy, ServiceProviderInjector, StructInjector, TraitInjector,
 };
 use proc_macro2::{Ident, Span};
-use syn::{spanned::Spanned, Error, GenericArgument, PathArguments, Result, Type, TypeParamBound, TypePath};
+use quote::quote;
+use syn::{
+    spanned::Spanned, Error, GenericArgument, PathArguments, Result, Type, TypeParamBound, TypePath, TypeReference,
+};
 
 use crate::alias::{try_get_aliases, Aliases};
 
@@ -26,11 +29,88 @@ impl KnownType {
 }
 
 impl CallSite {
-    pub fn visit(callsite: &Type, allow_default: bool) -> Result<InjectedCallSite> {
+    pub fn visit(callsite: &Type, field: bool) -> Result<InjectedCallSite> {
         let types = Self::get_known_types();
+
+        if let Some((reference, cardinality)) = Self::try_visit_borrow(callsite) {
+            return if field {
+                Err(Error::new(
+                    callsite.span(),
+                    "A borrowed reference can only be injected as a function argument. \
+                              The borrow cannot outlive the function.",
+                ))
+            } else {
+                Self::visit_borrow(reference, cardinality, &types)
+            };
+        }
+
         let context = Self::new_context(callsite, &types)?;
-        let strategy = Self::get_strategy(callsite, &types, &context, allow_default)?;
+        let strategy = Self::get_strategy(callsite, &types, &context, field)?;
         Ok(strategy.inject(&context))
+    }
+
+    // &T
+    // &mut T
+    // Option<&T>
+    // Option<&mut T>
+    // Vec<&T>
+    // Vec<&mut T>
+    fn try_visit_borrow(arg: &Type) -> Option<(&TypeReference, BorrowCardinality)> {
+        match arg {
+            Type::Reference(reference) => Some((reference, BorrowCardinality::ExactlyOne)),
+            Type::Path(path) => {
+                if let Some(Type::Reference(reference)) = Self::try_visit_option(path) {
+                    Some((reference, BorrowCardinality::ZeroOrOne))
+                } else if let Some(Type::Reference(reference)) = Self::try_visit_vector(path) {
+                    Some((reference, BorrowCardinality::ZeroOrMore))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn visit_borrow(
+        reference: &TypeReference,
+        cardinality: BorrowCardinality,
+        known_types: &[KnownType],
+    ) -> Result<InjectedCallSite> {
+        let mutable = reference.mutability.is_some();
+
+        match &*reference.elem {
+            Type::TraitObject(trait_) => Ok(BorrowInjector::new(trait_, mutable, cardinality).inject()),
+            Type::Path(struct_) => {
+                let name = &struct_.path.segments.last().unwrap().ident;
+
+                if name == "ServiceProvider" {
+                    if mutable || cardinality != BorrowCardinality::ExactlyOne {
+                        Err(Error::new(
+                            reference.span(),
+                            "ServiceProvider can only be borrowed as &ServiceProvider.",
+                        ))
+                    } else {
+                        Ok(InjectedCallSite {
+                            resolve: quote! { sp },
+                            dependency: None,
+                        })
+                    }
+                } else if known_types.iter().any(|t| name == &t.name)
+                    || ["Option", "Vec", "Lazy", "RefCell", "RwLock", "ScopedServiceProvider"]
+                        .iter()
+                        .any(|t| name == t)
+                {
+                    Err(Error::new(
+                        reference.elem.span(),
+                        "A borrowed service must be a trait or struct, such as &T, \
+                                  &mut T, Option<&T>, or Vec<&T>.",
+                    ))
+                } else {
+                    Ok(BorrowInjector::new(struct_, mutable, cardinality).inject())
+                }
+            }
+            _ => Err(Error::new(reference.elem.span(), "Expected a trait or struct.")),
+        }
     }
 
     fn get_known_types() -> Vec<KnownType> {

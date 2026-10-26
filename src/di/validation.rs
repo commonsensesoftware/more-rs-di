@@ -205,6 +205,36 @@ impl<'a> ValidationRule<'a> for SingletonDependsOnScoped<'a> {
     }
 }
 
+// a call site maps each dependency to exactly one argument. the same type cannot be resolved more than once. this is
+// especially important for &T and &mut T, where a second resolution is redundant or panics because it is already
+// mutably borrowed. a key must be used to make each dependency unique. Note that T and Mut<T> are distinct types so &T
+// and &mut T can coexist
+#[derive(Default)]
+struct DuplicateDependency<'a> {
+    seen: HashSet<&'a Type>,
+    reported: HashSet<&'a Type>,
+}
+
+impl<'a> ValidationRule<'a> for DuplicateDependency<'a> {
+    fn evaluate(&mut self, descriptor: &'a ServiceDescriptor, results: &mut Vec<ValidationResult>) {
+        self.seen.clear();
+        self.reported.clear();
+
+        for dependency in descriptor.dependencies() {
+            let type_ = dependency.injected_type();
+
+            if !self.seen.insert(type_) && self.reported.insert(type_) {
+                results.push(ValidationResult::fail(format!(
+                    "Service '{}' resolves dependent service {} more than once. \
+                     Each dependency must be unique; consider registering the service with a key",
+                    descriptor.implementation_type().name(),
+                    expand_type(type_)
+                )));
+            }
+        }
+    }
+}
+
 /// Validates the specified [ServiceCollection].
 ///
 /// # Arguments
@@ -223,7 +253,13 @@ pub fn validate(services: &ServiceCollection) -> Result<(), ValidationError> {
     let mut missing_type = MissingRequiredType::new(&lookup);
     let mut circular_dep = CircularDependency::new(&lookup);
     let mut scoped_in_singleton = SingletonDependsOnScoped::new(&lookup);
-    let mut rules: Vec<&mut dyn ValidationRule> = vec![&mut missing_type, &mut circular_dep, &mut scoped_in_singleton];
+    let mut duplicate_dep = DuplicateDependency::default();
+    let mut rules: Vec<&mut dyn ValidationRule> = vec![
+        &mut missing_type,
+        &mut circular_dep,
+        &mut scoped_in_singleton,
+        &mut duplicate_dep,
+    ];
 
     for descriptor in services {
         for rule in rules.iter_mut() {
@@ -243,7 +279,7 @@ mod tests {
     use super::*;
     use crate::{
         exactly_one, exactly_one_with_key, scoped, singleton, singleton_as_self, test::*, transient,
-        transient_with_key, zero_or_one, zero_or_one_with_key, Ref,
+        transient_with_key, zero_or_more, zero_or_one, zero_or_one_with_key, Mut, Ref,
     };
 
     #[test]
@@ -598,5 +634,88 @@ mod tests {
 
         // assert
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn validate_should_report_duplicate_dependency() {
+        // arrange
+        let mut services = ServiceCollection::new();
+
+        services
+            .add(transient::<dyn TestService, TestServiceImpl>().from(|_| Ref::new(TestServiceImpl::default())))
+            .add(
+                transient::<dyn OtherTestService, OtherTestServiceImpl>()
+                    .depends_on(exactly_one::<dyn TestService>())
+                    .depends_on(zero_or_one::<dyn TestService>())
+                    .depends_on(zero_or_more::<dyn TestService>())
+                    .from(|sp| Ref::new(OtherTestServiceImpl::new(sp.get_required::<dyn TestService>()))),
+            );
+
+        // act
+        let result = validate(&services);
+
+        // assert
+        assert_eq!(
+            &result.err().unwrap().to_string(),
+            "Service 'di::test::OtherTestServiceImpl' resolves dependent service 'dyn di::test::TestService' \
+             more than once. Each dependency must be unique; consider registering the service with a key"
+        );
+    }
+
+    #[test]
+    fn validate_should_report_duplicate_keyed_dependency() {
+        // arrange
+        let mut services = ServiceCollection::new();
+
+        services
+            .add(transient_with_key::<key::Thing1, dyn Thing, Thing1>().from(|_| Ref::new(Thing1::default())))
+            .add(
+                singleton_as_self::<CatInTheHat>()
+                    .depends_on(exactly_one_with_key::<key::Thing1, dyn Thing>())
+                    .depends_on(zero_or_one_with_key::<key::Thing1, dyn Thing>())
+                    .from(|sp| {
+                        Ref::new(CatInTheHat::new(
+                            sp.get_required_by_key::<key::Thing1, dyn Thing>(),
+                            sp.get_by_key::<key::Thing2, dyn Thing>(),
+                        ))
+                    }),
+            );
+
+        // act
+        let result = validate(&services);
+
+        // assert
+        assert_eq!(
+            &result.err().unwrap().to_string(),
+            "Service 'di::test::CatInTheHat' resolves dependent service 'dyn di::test::Thing' \
+             with the key 'di::test::key::Thing1' more than once. \
+             Each dependency must be unique; consider registering the service with a key"
+        );
+    }
+
+    #[test]
+    fn validate_should_not_report_duplicate_dependency_for_distinct_keys_or_mutability() {
+        // arrange
+        let mut services = ServiceCollection::new();
+
+        services.add(
+            singleton_as_self::<CatInTheHat>()
+                .depends_on(zero_or_one::<dyn Thing>())
+                .depends_on(zero_or_one::<Mut<dyn Thing>>())
+                .depends_on(zero_or_one_with_key::<key::Thing1, dyn Thing>())
+                .depends_on(zero_or_one_with_key::<key::Thing2, dyn Thing>())
+                .from(|sp| {
+                    Ref::new(CatInTheHat::new(
+                        sp.get_required_by_key::<key::Thing1, dyn Thing>(),
+                        sp.get_by_key::<key::Thing2, dyn Thing>(),
+                    ))
+                }),
+        );
+
+        // act
+        let result = validate(&services);
+
+        // assert
+        assert!(result.is_ok());
     }
 }

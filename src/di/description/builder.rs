@@ -20,10 +20,13 @@ impl<TSvc: ?Sized, TImpl> ServiceDescriptorBuilder<TSvc, TImpl> {
     /// # Arguments
     ///
     /// * `dependency` - The [dependency](ServiceDependency) associated with the service
+    ///
+    /// # Remarks
+    ///
+    /// Each dependency corresponds to a single resolution at the injected call site. Defining a dependency on the same
+    /// type more than once is a validation error.
     pub fn depends_on(mut self, dependency: ServiceDependency) -> Self {
-        if !self.dependencies.contains(&dependency) {
-            self.dependencies.push(dependency);
-        }
+        self.dependencies.push(dependency);
         self
     }
 

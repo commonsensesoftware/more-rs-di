@@ -32,7 +32,7 @@ alias = ["more-di-macros/alias"]
 
 [dependencies.more-di-macros]
 path = "../di-macros"
-version = "3.2"
+version = "3.3"
 optional = true
 
 [dependencies]

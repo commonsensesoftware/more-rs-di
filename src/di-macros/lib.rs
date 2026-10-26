@@ -551,4 +551,127 @@ mod test {
 
         assert_eq!(expected, result.to_string());
     }
+
+    #[test]
+    fn attribute_should_inject_borrowed_dependency() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_bar: &Bar, _baz: &mut dyn Baz) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input);
+
+        // assert
+        let expected = concat!(
+            "impl FooImpl { ",
+            "fn new (_bar : & Bar , _baz : & mut dyn Baz) -> Self { ",
+            "Self { } ",
+            "} ",
+            "} ",
+            "impl di :: Injectable for FooImpl { ",
+            "fn inject (lifetime : di :: ServiceLifetime) -> di :: InjectBuilder { ",
+            "di :: InjectBuilder :: new (",
+            "di :: Activator :: new :: < Self , Self > (",
+            "| sp : & di :: ServiceProvider | di :: Ref :: new (Self :: new (& * sp . get_required :: < Bar > () , & mut * di :: borrow_mut (& sp . get_required_mut :: < dyn Baz > ()))) , ",
+            "| sp : & di :: ServiceProvider | di :: RefMut :: new (Self :: new (& * sp . get_required :: < Bar > () , & mut * di :: borrow_mut (& sp . get_required_mut :: < dyn Baz > ())) . into ())) , ",
+            "lifetime) ",
+            ". depends_on (di :: ServiceDependency :: new (di :: Type :: of :: < Bar > () , di :: ServiceCardinality :: ExactlyOne)) ",
+            ". depends_on (di :: ServiceDependency :: new (di :: Type :: of :: < di :: Mut < dyn Baz > > () , di :: ServiceCardinality :: ExactlyOne)) ",
+            "} ",
+            "}");
+
+        assert_eq!(expected, result.to_string());
+    }
+
+    #[test]
+    fn attribute_should_inject_borrowed_service_provider() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_sp: &ServiceProvider) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("di :: Ref :: new (Self :: new (sp))"));
+        assert!(!result.contains("depends_on"));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_borrowed_field() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(r#"struct Foo<'a> { bar: &'a Bar }"#).unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("compile_error"));
+        assert!(result.contains("The borrow cannot outlive the function."));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_borrowed_wrapper() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_bar: &Ref<Bar>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("compile_error"));
+        assert!(result.contains("A borrowed service must be a trait or struct"));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_mutably_borrowed_service_provider() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_sp: &mut ServiceProvider) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("compile_error"));
+        assert!(result.contains("ServiceProvider can only be borrowed as &ServiceProvider."));
+    }
 }
