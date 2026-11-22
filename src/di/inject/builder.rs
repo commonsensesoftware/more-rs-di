@@ -41,7 +41,7 @@ impl InjectBuilder {
     }
 
     /// Applies a key to the injected service.
-    pub fn with_key<TKey>(mut self) -> Self {
+    pub fn with_key<TKey: 'static>(mut self) -> Self {
         self.key_type = Some(Type::of::<TKey>());
         self
     }
@@ -59,9 +59,9 @@ impl InjectBuilder {
             if let Some(key) = self.key_type {
                 self.activator.service_type().with_key(&key)
             } else {
-                self.activator.service_type().clone()
+                *self.activator.service_type()
             },
-            self.activator.implementation_type().clone(),
+            *self.activator.implementation_type(),
             if self.dependencies.is_empty() {
                 Vec::new()
             } else {

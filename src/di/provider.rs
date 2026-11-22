@@ -1,15 +1,27 @@
-use crate::{KeyedRef, KeyedRefMut, Mut, Ref, RefMut, ServiceDescriptor, Type};
+use crate::description::ServiceInstance;
+use crate::{KeyedRef, KeyedRefMut, Mut, Ref, RefMut, ServiceDescriptor, ServiceLifetime, Type};
 use std::any::{type_name, Any};
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::iter::empty;
 use std::marker::PhantomData;
 use std::ops::Deref;
+use std::sync::OnceLock;
+
+// the descriptors are immutable and shared by every scope. a scope only owns the instances of its scoped services, which
+// are stored in slots assigned to each scoped descriptor when the provider is created. creating a scope only allocates
+// the empty slots.
+type Scope = Ref<[OnceLock<ServiceInstance>]>;
+
+fn new_scope(slots: usize) -> Scope {
+    (0..slots).map(|_| OnceLock::new()).collect()
+}
 
 /// Represents a service provider.
 #[derive(Clone)]
 pub struct ServiceProvider {
     services: Ref<HashMap<Type, Vec<ServiceDescriptor>>>,
+    scope: Scope,
 }
 
 impl ServiceProvider {
@@ -18,9 +30,29 @@ impl ServiceProvider {
     /// # Arguments
     ///
     /// * `services` - The map of [service descriptors](ServiceDescriptor) encapsulated by the provider
-    pub fn new(services: HashMap<Type, Vec<ServiceDescriptor>>) -> Self {
+    pub fn new(mut services: HashMap<Type, Vec<ServiceDescriptor>>) -> Self {
+        let mut slots = 0;
+
+        for descriptor in services.values_mut().flatten() {
+            if descriptor.lifetime() == ServiceLifetime::Scoped {
+                descriptor.slot = slots;
+                slots += 1;
+            }
+        }
+
         Self {
             services: Ref::new(services),
+            scope: new_scope(slots),
+        }
+    }
+
+    fn activate(&self, descriptor: &ServiceDescriptor) -> ServiceInstance {
+        if descriptor.lifetime() == ServiceLifetime::Scoped {
+            self.scope[descriptor.slot]
+                .get_or_init(|| descriptor.activate(self))
+                .clone()
+        } else {
+            descriptor.activate(self)
         }
     }
 
@@ -30,7 +62,7 @@ impl ServiceProvider {
 
         if let Some(descriptors) = self.services.get(&key) {
             if let Some(descriptor) = descriptors.last() {
-                return Some(descriptor.get(self).downcast_ref::<Ref<T>>().unwrap().clone());
+                return Some(self.activate(descriptor).downcast_ref::<Ref<T>>().unwrap().clone());
             }
         }
 
@@ -44,13 +76,13 @@ impl ServiceProvider {
     }
 
     /// Gets a keyed service of the specified type.
-    pub fn get_by_key<TKey, TSvc: Any + ?Sized>(&self) -> Option<KeyedRef<TKey, TSvc>> {
+    pub fn get_by_key<TKey: 'static, TSvc: Any + ?Sized>(&self) -> Option<KeyedRef<TKey, TSvc>> {
         let key = Type::keyed::<TKey, TSvc>();
 
         if let Some(descriptors) = self.services.get(&key) {
             if let Some(descriptor) = descriptors.last() {
                 return Some(KeyedRef::new(
-                    descriptor.get(self).downcast_ref::<Ref<TSvc>>().unwrap().clone(),
+                    self.activate(descriptor).downcast_ref::<Ref<TSvc>>().unwrap().clone(),
                 ));
             }
         }
@@ -60,7 +92,7 @@ impl ServiceProvider {
 
     /// Gets a keyed, mutable service of the specified type.
     #[inline]
-    pub fn get_by_key_mut<TKey, TSvc: Any + ?Sized>(&self) -> Option<KeyedRefMut<TKey, TSvc>> {
+    pub fn get_by_key_mut<TKey: 'static, TSvc: Any + ?Sized>(&self) -> Option<KeyedRefMut<TKey, TSvc>> {
         self.get_by_key::<TKey, Mut<TSvc>>()
     }
 
@@ -82,7 +114,7 @@ impl ServiceProvider {
     }
 
     /// Gets all of the services of the specified key and type.
-    pub fn get_all_by_key<'a, TKey: 'a, TSvc>(&'a self) -> impl Iterator<Item = KeyedRef<TKey, TSvc>> + 'a
+    pub fn get_all_by_key<'a, TKey: 'static, TSvc>(&'a self) -> impl Iterator<Item = KeyedRef<TKey, TSvc>> + 'a
     where
         TSvc: Any + ?Sized,
     {
@@ -97,7 +129,7 @@ impl ServiceProvider {
 
     /// Gets all of the mutable services of the specified key and type.
     #[inline]
-    pub fn get_all_by_key_mut<'a, TKey: 'a, TSvc>(&'a self) -> impl Iterator<Item = KeyedRefMut<TKey, TSvc>> + 'a
+    pub fn get_all_by_key_mut<'a, TKey: 'static, TSvc>(&'a self) -> impl Iterator<Item = KeyedRefMut<TKey, TSvc>> + 'a
     where
         TSvc: Any + ?Sized,
     {
@@ -132,7 +164,7 @@ impl ServiceProvider {
     /// # Panics
     ///
     /// The requested service of type `TSvc` with key `TKey` does not exist.
-    pub fn get_required_by_key<TKey, TSvc: Any + ?Sized>(&self) -> KeyedRef<TKey, TSvc> {
+    pub fn get_required_by_key<TKey: 'static, TSvc: Any + ?Sized>(&self) -> KeyedRef<TKey, TSvc> {
         if let Some(service) = self.get_by_key::<TKey, TSvc>() {
             service
         } else {
@@ -150,7 +182,7 @@ impl ServiceProvider {
     ///
     /// The requested service of type `TSvc` with key `TKey` does not exist.
     #[inline]
-    pub fn get_required_by_key_mut<TKey, TSvc: Any + ?Sized>(&self) -> KeyedRefMut<TKey, TSvc> {
+    pub fn get_required_by_key_mut<TKey: 'static, TSvc: Any + ?Sized>(&self) -> KeyedRefMut<TKey, TSvc> {
         self.get_required_by_key::<TKey, Mut<TSvc>>()
     }
 
@@ -158,7 +190,10 @@ impl ServiceProvider {
     /// services from a newly create scope.
     #[inline]
     pub fn create_scope(&self) -> Self {
-        Self::new(self.services.as_ref().clone())
+        Self {
+            services: self.services.clone(),
+            scope: new_scope(self.scope.len()),
+        }
     }
 }
 
@@ -235,7 +270,13 @@ impl<'a, T: Any + ?Sized> Iterator for ServiceIterator<'a, T> {
     type Item = Ref<T>;
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(descriptor) = self.descriptors.next() {
-            Some(descriptor.get(self.provider).downcast_ref::<Ref<T>>().unwrap().clone())
+            Some(
+                self.provider
+                    .activate(descriptor)
+                    .downcast_ref::<Ref<T>>()
+                    .unwrap()
+                    .clone(),
+            )
         } else {
             None
         }
@@ -262,8 +303,8 @@ impl<'a, TKey, TSvc: Any + ?Sized> Iterator for KeyedServiceIterator<'a, TKey, T
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(descriptor) = self.descriptors.next() {
             Some(KeyedRef::new(
-                descriptor
-                    .get(self.provider)
+                self.provider
+                    .activate(descriptor)
                     .downcast_ref::<Ref<TSvc>>()
                     .unwrap()
                     .clone(),
@@ -278,6 +319,7 @@ impl Default for ServiceProvider {
     fn default() -> Self {
         Self {
             services: Ref::new(HashMap::new()),
+            scope: new_scope(0),
         }
     }
 }
@@ -518,6 +560,28 @@ mod tests {
 
         // assert
         assert!(!Ref::ptr_eq(&svc1, &svc2));
+    }
+
+    #[test]
+    fn scoped_service_provider_should_return_same_instances_within_scope() {
+        // arrange
+        let services = ServiceCollection::new()
+            .add(scoped::<dyn TestService, TestServiceImpl>().from(|_| Ref::new(TestServiceImpl::default())))
+            .add(scoped::<dyn TestService, TestService2Impl>().from(|_| Ref::new(TestService2Impl::default())))
+            .build_provider()
+            .unwrap();
+        let scope = services.create_scope();
+
+        // act
+        let svcs1 = scope.get_all::<dyn TestService>().collect::<Vec<_>>();
+        let svcs2 = scope.get_all::<dyn TestService>().collect::<Vec<_>>();
+        let last = scope.get_required::<dyn TestService>();
+
+        // assert
+        assert!(!Ref::ptr_eq(&svcs1[0], &svcs1[1]));
+        assert!(Ref::ptr_eq(&svcs1[0], &svcs2[0]));
+        assert!(Ref::ptr_eq(&svcs1[1], &svcs2[1]));
+        assert!(Ref::ptr_eq(&svcs1[1], &last));
     }
 
     #[test]

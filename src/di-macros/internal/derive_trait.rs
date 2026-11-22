@@ -48,26 +48,23 @@ impl InjectableTrait {
                 syn::Fields::Unit => quote! { Self },
             },
         };
-        let (activate, activate_mut) = if let Some(prelude) = prelude {
+        let activate = if let Some(prelude) = prelude {
             // temporaries in a tail expression can outlive the locals they borrow, depending on the edition; therefore,
             // activation is a separate statement so that every borrow ends before the resolved locals are dropped
-            (
-                quote! {{ #prelude let __di_self = #activate; di::Ref::new(__di_self) }},
-                quote! {{ #prelude let __di_self = #activate; di::RefMut::new(__di_self.into()) }},
-            )
+            quote! {{ #prelude let __di_self = #activate; __di_self }}
         } else {
-            (
-                quote! { di::Ref::new(#activate) },
-                quote! { di::RefMut::new(#activate.into()) },
-            )
+            activate
         };
+        // the service is only constructed in one place. the conversions remain here because coercing Self into a trait
+        // object is only possible where the implementation type is known
         let code = quote! {
             impl #generics di::Injectable for #implementation #where_ {
                 fn inject(lifetime: di::ServiceLifetime) -> di::InjectBuilder {
                     di::InjectBuilder::new(
-                        di::Activator::new::<#service, Self>(
+                        di::Activator::from_constructor::<#service, Self>(
                             |sp: &di::ServiceProvider| #activate,
-                            |sp: &di::ServiceProvider| #activate_mut
+                            |s| di::Ref::new(s),
+                            |s| di::RefMut::new(s.into())
                         ),
                         lifetime
                     )#depends_on

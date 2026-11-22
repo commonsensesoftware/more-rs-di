@@ -60,7 +60,7 @@ macro_rules! decorate {
         ///
         /// assert_eq!(counter.count(), 2);
         /// ```
-        pub fn decorate<TSvc: ?Sized + $($traits)+, TImpl>(
+        pub fn decorate<TSvc: ?Sized + $($traits)+, TImpl: 'static>(
             &mut self,
             activate: impl Fn(&ServiceProvider, Ref<TSvc>) -> Ref<TSvc> + $($bounds)+,
         ) -> &mut Self {
@@ -81,7 +81,7 @@ macro_rules! decorate {
                 let builder = ServiceDescriptorBuilder::<TSvc, TImpl>::new(original.lifetime(), impl_type);
 
                 *item = builder.from(move |sp| {
-                    let decorated = original.get(sp).downcast_ref::<Ref<TSvc>>().unwrap().clone();
+                    let decorated = original.activate(sp).downcast_ref::<Ref<TSvc>>().unwrap().clone();
                     activate(sp, decorated)
                 });
 
@@ -173,7 +173,7 @@ macro_rules! decorate {
         ///
         /// assert_eq!(tracker.count(), 2);
         /// ```
-        pub fn decorate_all<TSvc: ?Sized + $($traits)+, TImpl>(
+        pub fn decorate_all<TSvc: ?Sized + $($traits)+, TImpl: 'static>(
             &mut self,
             activate: impl Fn(&ServiceProvider, Ref<TSvc>) -> Ref<TSvc> + $($bounds)+,
         ) -> &mut Self {
@@ -192,7 +192,7 @@ macro_rules! decorate {
                 let builder = ServiceDescriptorBuilder::<TSvc, TImpl>::new(original.lifetime(), impl_type);
 
                 *item = builder.from(move |sp| {
-                    let decorated = original.get(sp).downcast_ref::<Ref<TSvc>>().unwrap().clone();
+                    let decorated = original.activate(sp).downcast_ref::<Ref<TSvc>>().unwrap().clone();
                     (activate)(sp, decorated)
                 });
             }
@@ -364,7 +364,7 @@ impl ServiceCollection {
         let mut services = HashMap::with_capacity(self.items.len());
 
         for item in &self.items {
-            let key = item.service_type().clone();
+            let key = *item.service_type();
             let descriptors = services.entry(key).or_insert_with(Vec::new);
 
             // dependencies are only interesting for validation. after a ServiceProvider is created, no further
@@ -454,7 +454,7 @@ impl std::fmt::Display for ServiceCollection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{existing, existing_as_self, singleton, singleton_as_self, test::*, transient};
+    use crate::{existing, existing_as_self, scoped, singleton, singleton_as_self, test::*, transient};
     use std::fs::remove_file;
     use std::path::{Path, PathBuf};
 
@@ -705,5 +705,26 @@ mod tests {
         let not_dropped = file.exists();
         remove_file(&file).ok();
         assert!(not_dropped);
+    }
+
+    #[test]
+    fn decorate_should_activate_scoped_service_per_scope() {
+        // arrange
+        let mut services = ServiceCollection::new();
+
+        services
+            .add(scoped::<dyn TestService, TestServiceImpl>().from(|_| Ref::new(TestServiceImpl::default())))
+            .decorate::<dyn TestService, TestService2Impl>(|_, decorated| decorated);
+
+        let provider = services.build_provider().unwrap();
+        let scope1 = provider.create_scope();
+        let scope2 = provider.create_scope();
+
+        // act
+        let service1 = scope1.get_required::<dyn TestService>();
+        let service2 = scope2.get_required::<dyn TestService>();
+
+        // assert
+        assert!(!Ref::ptr_eq(&service1, &service2));
     }
 }
