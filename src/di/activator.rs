@@ -9,7 +9,7 @@ macro_rules! new {
         ///
         /// * `factory` - The factory method used to create a service instance
         /// * `factory_mut` - The factory method used to create a mutable service instance
-        pub fn new<TSvc: ?Sized + $($traits)+, TImpl>(
+        pub fn new<TSvc: ?Sized + $($traits)+, TImpl: 'static>(
             factory: fn(&ServiceProvider) -> Ref<TSvc>,
             factory_mut: fn(&ServiceProvider) -> RefMut<TSvc>,
         ) -> Self {
@@ -19,6 +19,34 @@ macro_rules! new {
                 implementation_type: Type::of::<TImpl>(),
                 factory: Ref::new(move |sp| Ref::new(factory(sp))),
                 factory_mut: Ref::new(move |sp| Ref::new(factory_mut(sp))),
+                mutable: false,
+            }
+        }
+
+        /// Creates a new activator using the specified constructor to instantiate the service.
+        ///
+        /// # Arguments
+        ///
+        /// * `constructor` - The function used to construct the service implementation
+        /// * `into_ref` - The function used to convert the implementation into a service reference
+        /// * `into_ref_mut` - The function used to convert the implementation into a mutable service reference
+        ///
+        /// # Remarks
+        ///
+        /// The service implementation is only constructed in one place. The conversion functions are required because
+        /// coercing an implementation into a trait object (e.g. `Ref<TImpl>` into `Ref<dyn TSvc>`) is only possible
+        /// where the implementation type is known.
+        pub fn from_constructor<TSvc: ?Sized + $($traits)+, TImpl: 'static>(
+            constructor: fn(&ServiceProvider) -> TImpl,
+            into_ref: fn(TImpl) -> Ref<TSvc>,
+            into_ref_mut: fn(TImpl) -> RefMut<TSvc>,
+        ) -> Self {
+            Self {
+                service_type: Type::of::<TSvc>(),
+                service_type_mut: Type::of::<Mut<TSvc>>(),
+                implementation_type: Type::of::<TImpl>(),
+                factory: Ref::new(move |sp| Ref::new(into_ref(constructor(sp)))),
+                factory_mut: Ref::new(move |sp| Ref::new(into_ref_mut(constructor(sp)))),
                 mutable: false,
             }
         }

@@ -40,9 +40,10 @@ pub struct Foo {
 impl Injectable for Bar {
   fn inject(lifetime: ServiceLifetime) -> InjectBuilder {
     InjectBuilder::new(
-      Activator::new::<Self, Self>(
-        |_| Ref::new(Self),
-        |_| RefMut::new(Self.into()),
+      Activator::from_constructor::<Self, Self>(
+        |_| Self,
+        |s| Ref::new(s),
+        |s| RefMut::new(s.into()),
       ),
       lifetime,
     )
@@ -52,9 +53,10 @@ impl Injectable for Bar {
 impl Injectable for Foo {
   fn inject(lifetime: ServiceLifetime) -> InjectBuilder {
     InjectBuilder::new(
-      Activator::new::<Self, Self>(
-        |sp| Ref::new(Self { bar: sp.get_required::<Bar>() }),
-        |sp| RefMut::new(Self { bar: sp.get_required::<Bar>() }.into()),
+      Activator::from_constructor::<Self, Self>(
+        |sp| Self { bar: sp.get_required::<Bar>() },
+        |s| Ref::new(s),
+        |s| RefMut::new(s.into()),
       ),
       lifetime,
     )
@@ -200,7 +202,7 @@ pub trait Runner {
 
 pub struct DefaultRunner {
     input: Ref<dyn Input>,
-    translator: Option<Ref<dyn Input>>,
+    translator: Option<Ref<dyn Translator>>,
     loggers: Vec<Ref<dyn Logger>>,
 }
 
@@ -209,7 +211,7 @@ impl DefaultRunner {
     #[inject] // ↓ use 'create' instead of inferring 'new'
     pub fn create(
         input: Ref<dyn Input>,
-        translator: Option<Ref<dyn Input>>,
+        translator: Option<Ref<dyn Translator>>,
         loggers: Vec<Ref<dyn Logger>>) -> Self {
         Self {
             input,
@@ -232,18 +234,15 @@ The [`Injectable`] implementation for `DefaultRunner` expands to:
 impl Injectable for DefaultRunner {
     fn inject(lifetime: ServiceLifetime) -> InjectBuilder {
         InjectBuilder::new(
-            Activator::new::<dyn Runner, Self>(
-                |sp| Ref::new(
-                        Self::create(
-                            sp.get_required::<dyn Input>(),
-                            sp.get::<dyn Input>(),
-                            sp.get_all::<dyn Logger>().collect())),
-                |sp| RefMut::new(
-                        Self::create(
-                            sp.get_required::<dyn Input>(),
-                            sp.get::<dyn Input>(),
-                            sp.get_all::<dyn Logger>().collect()).into()),
-            )
+            Activator::from_constructor::<dyn Runner, Self>(
+                |sp| Self::create(
+                        sp.get_required::<dyn Input>(),
+                        sp.get::<dyn Translator>(),
+                        sp.get_all::<dyn Logger>().collect()),
+                |s| Ref::new(s),
+                |s| RefMut::new(s.into()),
+            ),
+            lifetime,
         )
         .depends_on(
             ServiceDependency::new(

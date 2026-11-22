@@ -15,6 +15,9 @@ cfg_if::cfg_if! {
     }
 }
 
+// a resolved service instance
+pub(crate) type ServiceInstance = Ref<service!()>;
+
 /// Represents the description of a service with its service type, implementation, and lifetime.
 pub struct ServiceDescriptor {
     lifetime: ServiceLifetime,
@@ -22,7 +25,10 @@ pub struct ServiceDescriptor {
     implementation_type: Type,
     dependencies: Vec<ServiceDependency>,
     factory: Ref<ServiceFactory>,
-    instance: Ref<OnceLock<Ref<service!()>>>,
+    instance: Ref<OnceLock<ServiceInstance>>,
+
+    // the index of a scoped instance within a scope. it is assigned by, and only meaningful to, a ServiceProvider
+    pub(crate) slot: usize,
 }
 
 impl ServiceDescriptor {
@@ -42,6 +48,7 @@ impl ServiceDescriptor {
             dependencies,
             instance: Ref::new(instance),
             factory,
+            slot: 0,
         }
     }
 
@@ -82,11 +89,21 @@ impl ServiceDescriptor {
         self.instance.get_or_init(|| (self.factory)(services)).clone()
     }
 
+    // activates the service without caching a scoped instance, which is the responsibility of the caller (e.g. a scope
+    // or decorator). a singleton is always shared
+    pub(crate) fn activate(&self, services: &ServiceProvider) -> ServiceInstance {
+        if self.lifetime == Singleton {
+            self.instance.get_or_init(|| (self.factory)(services)).clone()
+        } else {
+            (self.factory)(services)
+        }
+    }
+
     pub(crate) fn clone_with(&self, dependencies: bool) -> Self {
         Self {
             lifetime: self.lifetime,
-            service_type: self.service_type.clone(),
-            implementation_type: self.implementation_type.clone(),
+            service_type: self.service_type,
+            implementation_type: self.implementation_type,
             dependencies: if dependencies {
                 self.dependencies.clone()
             } else {
@@ -98,6 +115,7 @@ impl ServiceDescriptor {
                 Ref::new(OnceLock::new())
             },
             factory: self.factory.clone(),
+            slot: self.slot,
         }
     }
 }
