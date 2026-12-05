@@ -6,6 +6,11 @@ use std::hash::{Hash, Hasher};
 
 // a type is identified by its TypeId, which is guaranteed to be unique, and optionally the TypeId of its key. the
 // names are only used for diagnostics because type_name makes no guarantees about uniqueness or stability.
+//
+// typeid::of is used instead of TypeId::of because it does not require T: 'static. requiring 'static would tighten
+// the bounds of the public API, which is a breaking change for generic callers. lifetimes are erased, which is
+// consistent with type_name; for example, &'a str and &'static str are the same type. for a 'static type, the result
+// is identical to TypeId::of.
 
 /// Represents a type.
 #[derive(Clone, Copy, Debug)]
@@ -18,9 +23,9 @@ pub struct Type {
 
 impl Type {
     /// Initializes a new instance of a type.
-    pub fn of<T: ?Sized + 'static>() -> Self {
+    pub fn of<T: ?Sized>() -> Self {
         Self {
-            id: TypeId::of::<T>(),
+            id: typeid::of::<T>(),
             key: None,
             name: type_name::<T>(),
             key_name: None,
@@ -28,13 +33,13 @@ impl Type {
     }
 
     /// Initializes a new instance of a type based on another type as a key.
-    pub fn keyed<TKey: 'static, TType: ?Sized + 'static>() -> Self {
+    pub fn keyed<TKey, TType: ?Sized>() -> Self {
         Self::of::<TType>().with_key(&Self::of::<TKey>())
     }
 
     /// Initializes a new instance of a type for a factory function based
     /// on the specified return type.
-    pub fn factory_of<TSvc: ?Sized + 'static>() -> Self {
+    pub fn factory_of<TSvc: ?Sized>() -> Self {
         Self::of::<dyn Fn(&ServiceProvider) -> Ref<TSvc>>()
     }
 
@@ -108,5 +113,72 @@ impl Hash for Type {
 impl Display for Type {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> FormatResult {
         formatter.write_str(self.name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test::{key, Thing};
+
+    // the type parameter is intentionally unbounded. requiring 'static would break generic callers
+    fn type_of<T: ?Sized>() -> Type {
+        Type::of::<T>()
+    }
+
+    #[test]
+    fn of_should_not_require_static_type() {
+        // arrange
+        let text = String::from("test");
+
+        fn borrowed<'a>(_: &'a str) -> Type {
+            type_of::<&'a str>()
+        }
+
+        // act
+        let type_ = borrowed(&text);
+
+        // assert
+        assert_eq!(type_, Type::of::<&'static str>());
+    }
+
+    #[test]
+    fn types_should_be_equal_when_types_are_the_same() {
+        // arrange
+        let type1 = type_of::<dyn Thing>();
+        let type2 = Type::of::<dyn Thing>();
+
+        // act
+        let equal = type1 == type2;
+
+        // assert
+        assert!(equal);
+    }
+
+    #[test]
+    fn types_should_not_be_equal_when_types_are_different() {
+        // arrange
+        let type1 = Type::of::<dyn Thing>();
+        let type2 = Type::of::<key::Thing1>();
+
+        // act
+        let equal = type1 == type2;
+
+        // assert
+        assert!(!equal);
+    }
+
+    #[test]
+    fn keyed_types_should_not_be_equal_when_keys_are_different() {
+        // arrange
+        let type1 = Type::keyed::<key::Thing1, dyn Thing>();
+        let type2 = Type::keyed::<key::Thing2, dyn Thing>();
+
+        // act
+        let equal = type1 == type2;
+
+        // assert
+        assert!(!equal);
+        assert_ne!(type1, Type::of::<dyn Thing>());
     }
 }

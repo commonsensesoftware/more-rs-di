@@ -76,7 +76,7 @@ impl ServiceProvider {
     }
 
     /// Gets a keyed service of the specified type.
-    pub fn get_by_key<TKey: 'static, TSvc: Any + ?Sized>(&self) -> Option<KeyedRef<TKey, TSvc>> {
+    pub fn get_by_key<TKey, TSvc: Any + ?Sized>(&self) -> Option<KeyedRef<TKey, TSvc>> {
         let key = Type::keyed::<TKey, TSvc>();
 
         if let Some(descriptors) = self.services.get(&key) {
@@ -92,7 +92,7 @@ impl ServiceProvider {
 
     /// Gets a keyed, mutable service of the specified type.
     #[inline]
-    pub fn get_by_key_mut<TKey: 'static, TSvc: Any + ?Sized>(&self) -> Option<KeyedRefMut<TKey, TSvc>> {
+    pub fn get_by_key_mut<TKey, TSvc: Any + ?Sized>(&self) -> Option<KeyedRefMut<TKey, TSvc>> {
         self.get_by_key::<TKey, Mut<TSvc>>()
     }
 
@@ -114,7 +114,7 @@ impl ServiceProvider {
     }
 
     /// Gets all of the services of the specified key and type.
-    pub fn get_all_by_key<'a, TKey: 'static, TSvc>(&'a self) -> impl Iterator<Item = KeyedRef<TKey, TSvc>> + 'a
+    pub fn get_all_by_key<'a, TKey: 'a, TSvc>(&'a self) -> impl Iterator<Item = KeyedRef<TKey, TSvc>> + 'a
     where
         TSvc: Any + ?Sized,
     {
@@ -129,7 +129,7 @@ impl ServiceProvider {
 
     /// Gets all of the mutable services of the specified key and type.
     #[inline]
-    pub fn get_all_by_key_mut<'a, TKey: 'static, TSvc>(&'a self) -> impl Iterator<Item = KeyedRefMut<TKey, TSvc>> + 'a
+    pub fn get_all_by_key_mut<'a, TKey: 'a, TSvc>(&'a self) -> impl Iterator<Item = KeyedRefMut<TKey, TSvc>> + 'a
     where
         TSvc: Any + ?Sized,
     {
@@ -164,7 +164,7 @@ impl ServiceProvider {
     /// # Panics
     ///
     /// The requested service of type `TSvc` with key `TKey` does not exist.
-    pub fn get_required_by_key<TKey: 'static, TSvc: Any + ?Sized>(&self) -> KeyedRef<TKey, TSvc> {
+    pub fn get_required_by_key<TKey, TSvc: Any + ?Sized>(&self) -> KeyedRef<TKey, TSvc> {
         if let Some(service) = self.get_by_key::<TKey, TSvc>() {
             service
         } else {
@@ -182,7 +182,7 @@ impl ServiceProvider {
     ///
     /// The requested service of type `TSvc` with key `TKey` does not exist.
     #[inline]
-    pub fn get_required_by_key_mut<TKey: 'static, TSvc: Any + ?Sized>(&self) -> KeyedRefMut<TKey, TSvc> {
+    pub fn get_required_by_key_mut<TKey, TSvc: Any + ?Sized>(&self) -> KeyedRefMut<TKey, TSvc> {
         self.get_required_by_key::<TKey, Mut<TSvc>>()
     }
 
@@ -327,8 +327,8 @@ impl Default for ServiceProvider {
 #[cfg(test)]
 mod tests {
     use crate::{
-        existing, existing_as_self, scoped, singleton, singleton_as_self, singleton_with_key, test::*, transient, Ref,
-        ServiceCollection,
+        existing, existing_as_self, scoped, singleton, singleton_as_self, singleton_with_key, test::*, transient,
+        KeyedRef, Ref, ServiceCollection, ServiceProvider,
     };
     use std::fs::remove_file;
     use std::path::{Path, PathBuf};
@@ -560,6 +560,29 @@ mod tests {
 
         // assert
         assert!(!Ref::ptr_eq(&svc1, &svc2));
+    }
+
+    #[test]
+    fn get_by_key_should_not_require_static_key_for_generic_caller() {
+        // the key is intentionally unbounded, which is common for generic callers such as request extractors.
+        // requiring TKey: 'static would be a breaking change
+        fn get<TKey>(services: &ServiceProvider) -> Option<KeyedRef<TKey, dyn Thing>> {
+            services.get_by_key::<TKey, dyn Thing>()
+        }
+
+        // arrange
+        let provider = ServiceCollection::new()
+            .add(singleton_with_key::<key::Thingy, dyn Thing, Thing1>().from(|_| Ref::new(Thing1::default())))
+            .build_provider()
+            .unwrap();
+
+        // act
+        let thing = get::<key::Thingy>(&provider);
+        let other = get::<key::Thingies>(&provider);
+
+        // assert
+        assert!(thing.is_some());
+        assert!(other.is_none());
     }
 
     #[test]

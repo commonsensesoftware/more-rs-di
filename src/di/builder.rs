@@ -17,13 +17,13 @@ macro_rules! service_from_type {
 
         /// Initializes a new singleton [ServiceDescriptorBuilder].
         #[inline]
-        pub fn singleton<TSvc: ?Sized + $($traits)+, TImpl: 'static>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
+        pub fn singleton<TSvc: ?Sized + $($traits)+, TImpl>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
             Sdb::new(Singleton, Type::of::<TImpl>())
         }
 
         /// Initializes a new keyed singleton [ServiceDescriptorBuilder].
         #[inline]
-        pub fn singleton_with_key<TKey: 'static, TSvc: ?Sized + $($traits)+, TImpl: 'static>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
+        pub fn singleton_with_key<TKey, TSvc: ?Sized + $($traits)+, TImpl>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
             Sdb::keyed::<TKey>(Singleton, Type::of::<TImpl>())
         }
 
@@ -39,25 +39,25 @@ macro_rules! service_from_type {
 
         /// Initializes a new scoped [ServiceDescriptorBuilder].
         #[inline]
-        pub fn scoped<TSvc: ?Sized + $($traits)+, TImpl: 'static>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
+        pub fn scoped<TSvc: ?Sized + $($traits)+, TImpl>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
             Sdb::new(Scoped, Type::of::<TImpl>())
         }
 
         /// Initializes a new scoped keyed [ServiceDescriptorBuilder].
         #[inline]
-        pub fn scoped_with_key<TKey: 'static, TSvc: ?Sized + $($traits)+, TImpl: 'static>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
+        pub fn scoped_with_key<TKey, TSvc: ?Sized + $($traits)+, TImpl>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
             Sdb::keyed::<TKey>(Scoped, Type::of::<TImpl>())
         }
 
         /// Initializes a new transient [ServiceDescriptorBuilder].
         #[inline]
-        pub fn transient<TSvc: ?Sized + $($traits)+, TImpl: 'static>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
+        pub fn transient<TSvc: ?Sized + $($traits)+, TImpl>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
             Sdb::new(Transient, Type::of::<TImpl>())
         }
 
         /// Initializes a new keyed transient [ServiceDescriptorBuilder].
         #[inline]
-        pub fn transient_with_key<TKey: 'static, TSvc: ?Sized + $($traits)+, TImpl: 'static>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
+        pub fn transient_with_key<TKey, TSvc: ?Sized + $($traits)+, TImpl>() -> ServiceDescriptorBuilder<TSvc, TImpl> {
             Sdb::keyed::<TKey>(Transient, Type::of::<TImpl>())
         }
 
@@ -77,7 +77,7 @@ macro_rules! service_from_type {
         ///
         /// This function maps a concrete type to itself rather than a trait.
         #[inline]
-        pub fn transient_with_key_as_self<TKey: 'static, TSvc: $($traits)+>() -> ServiceDescriptorBuilder<TSvc, TSvc> {
+        pub fn transient_with_key_as_self<TKey, TSvc: $($traits)+>() -> ServiceDescriptorBuilder<TSvc, TSvc> {
             Sdb::keyed::<TKey>(Transient, Type::of::<TSvc>())
         }
 
@@ -91,7 +91,7 @@ macro_rules! service_from_type {
         ///
         /// This function maps an existing instance to a trait.
         #[inline]
-        pub fn existing<TSvc: ?Sized + $($traits)+, TImpl: 'static>(instance: Box<TSvc>) -> ServiceDescriptor {
+        pub fn existing<TSvc: ?Sized + $($traits)+, TImpl>(instance: Box<TSvc>) -> ServiceDescriptor {
             ServiceDescriptor::new(
                 Singleton,
                 Type::of::<TSvc>(),
@@ -133,7 +133,7 @@ macro_rules! service_from_type {
         ///
         /// This function maps an existing instance to a trait.
         #[inline]
-        pub fn existing_with_key<TKey: 'static, TSvc: ?Sized + $($traits)+, TImpl: 'static>(instance: Box<TSvc>) -> ServiceDescriptor {
+        pub fn existing_with_key<TKey, TSvc: ?Sized + $($traits)+, TImpl>(instance: Box<TSvc>) -> ServiceDescriptor {
             ServiceDescriptor::new(
                 Singleton,
                 Type::keyed::<TKey, TSvc>(),
@@ -154,7 +154,7 @@ macro_rules! service_from_type {
         ///
         /// This function maps an existing instance to itself rather than a trait.
         #[inline]
-        pub fn existing_with_key_as_self<TKey: 'static, TSvc: $($traits)+>(instance: TSvc) -> ServiceDescriptor {
+        pub fn existing_with_key_as_self<TKey, TSvc: $($traits)+>(instance: TSvc) -> ServiceDescriptor {
             ServiceDescriptor::new(
                 Singleton,
                 Type::keyed::<TKey, TSvc>(),
@@ -188,7 +188,7 @@ macro_rules! service_from_func {
         ///
         /// * `factory` - The factory method used to create the service
         #[inline]
-        pub fn singleton_with_key_factory<TKey: 'static, TSvc: ?Sized + $($traits)+, F>(factory: F) -> ServiceDescriptor
+        pub fn singleton_with_key_factory<TKey, TSvc: ?Sized + $($traits)+, F>(factory: F) -> ServiceDescriptor
         where
             F: Fn(&ServiceProvider) -> Ref<TSvc> + $($bounds)+,
         {
@@ -214,7 +214,7 @@ macro_rules! service_from_func {
         ///
         /// * `factory` - The factory method used to create the service
         #[inline]
-        pub fn scoped_with_key_factory<TKey: 'static, TSvc: ?Sized + $($traits)+, F>(factory: F) -> ServiceDescriptor
+        pub fn scoped_with_key_factory<TKey, TSvc: ?Sized + $($traits)+, F>(factory: F) -> ServiceDescriptor
         where
             F: Fn(&ServiceProvider) -> Ref<TSvc> + $($bounds)+,
         {
@@ -240,7 +240,7 @@ macro_rules! service_from_func {
         ///
         /// * `factory` - The factory method used to create the service
         #[inline]
-        pub fn transient_with_key_factory<TKey: 'static, TSvc: ?Sized + $($traits)+, F>(factory: F) -> ServiceDescriptor
+        pub fn transient_with_key_factory<TKey, TSvc: ?Sized + $($traits)+, F>(factory: F) -> ServiceDescriptor
         where
             F: Fn(&ServiceProvider) -> Ref<TSvc> + $($bounds)+,
         {
@@ -267,7 +267,7 @@ pub fn exactly_one<T: Any + ?Sized>() -> ServiceDependency {
 
 /// Creates a new keyed [ServiceDependency] with a cardinality of exactly one (1:1).
 #[inline]
-pub fn exactly_one_with_key<TKey: 'static, TSvc: Any + ?Sized>() -> ServiceDependency {
+pub fn exactly_one_with_key<TKey, TSvc: Any + ?Sized>() -> ServiceDependency {
     ServiceDependency::new(Type::keyed::<TKey, TSvc>(), ExactlyOne)
 }
 
@@ -279,7 +279,7 @@ pub fn zero_or_one<T: Any + ?Sized>() -> ServiceDependency {
 
 /// Creates a new keyed [ServiceDependency] with a cardinality of zero or one (0:1).
 #[inline]
-pub fn zero_or_one_with_key<TKey: 'static, TSvc: Any + ?Sized>() -> ServiceDependency {
+pub fn zero_or_one_with_key<TKey, TSvc: Any + ?Sized>() -> ServiceDependency {
     ServiceDependency::new(Type::keyed::<TKey, TSvc>(), ZeroOrOne)
 }
 
@@ -291,6 +291,6 @@ pub fn zero_or_more<T: Any + ?Sized>() -> ServiceDependency {
 
 /// Creates a new keyed [ServiceDependency] with a cardinality of zero or more (0:*).
 #[inline]
-pub fn zero_or_more_with_key<TKey: 'static, TSvc: Any + ?Sized>() -> ServiceDependency {
+pub fn zero_or_more_with_key<TKey, TSvc: Any + ?Sized>() -> ServiceDependency {
     ServiceDependency::new(Type::keyed::<TKey, TSvc>(), ZeroOrMore)
 }

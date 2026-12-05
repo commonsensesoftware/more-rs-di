@@ -35,12 +35,12 @@ fn to_vec_mut<T: Any + ?Sized>(services: &ServiceProvider) -> Vec<RefMut<T>> {
 }
 
 #[inline]
-fn to_keyed_vec<TKey: 'static, TSvc: Any + ?Sized>(services: &ServiceProvider) -> Vec<KeyedRef<TKey, TSvc>> {
+fn to_keyed_vec<TKey, TSvc: Any + ?Sized>(services: &ServiceProvider) -> Vec<KeyedRef<TKey, TSvc>> {
     services.get_all_by_key::<TKey, TSvc>().collect()
 }
 
 #[inline]
-fn to_keyed_vec_mut<TKey: 'static, TSvc: Any + ?Sized>(services: &ServiceProvider) -> Vec<KeyedRefMut<TKey, TSvc>> {
+fn to_keyed_vec_mut<TKey, TSvc: Any + ?Sized>(services: &ServiceProvider) -> Vec<KeyedRefMut<TKey, TSvc>> {
     services.get_all_by_key_mut::<TKey, TSvc>().collect()
 }
 
@@ -70,9 +70,7 @@ pub fn exactly_one_mut<T: Any + ?Sized>(services: ServiceProvider) -> Lazy<RefMu
 ///
 /// * `services` - The [ServiceProvider] used to resolve the service
 #[inline]
-pub fn exactly_one_with_key<TKey: 'static, TSvc: Any + ?Sized>(
-    services: ServiceProvider,
-) -> Lazy<KeyedRef<TKey, TSvc>> {
+pub fn exactly_one_with_key<TKey, TSvc: Any + ?Sized>(services: ServiceProvider) -> Lazy<KeyedRef<TKey, TSvc>> {
     Lazy::new(services, ServiceProvider::get_required_by_key::<TKey, TSvc>)
 }
 
@@ -82,9 +80,7 @@ pub fn exactly_one_with_key<TKey: 'static, TSvc: Any + ?Sized>(
 ///
 /// * `services` - The [ServiceProvider] used to resolve the service
 #[inline]
-pub fn exactly_one_with_key_mut<TKey: 'static, TSvc: Any + ?Sized>(
-    services: ServiceProvider,
-) -> Lazy<KeyedRefMut<TKey, TSvc>> {
+pub fn exactly_one_with_key_mut<TKey, TSvc: Any + ?Sized>(services: ServiceProvider) -> Lazy<KeyedRefMut<TKey, TSvc>> {
     Lazy::new(services, ServiceProvider::get_required_by_key_mut::<TKey, TSvc>)
 }
 
@@ -114,9 +110,7 @@ pub fn zero_or_one_mut<T: Any + ?Sized>(services: ServiceProvider) -> Lazy<Optio
 ///
 /// * `services` - The [ServiceProvider] used to resolve the service
 #[inline]
-pub fn zero_or_one_with_key<TKey: 'static, TSvc: Any + ?Sized>(
-    services: ServiceProvider,
-) -> Lazy<Option<KeyedRef<TKey, TSvc>>> {
+pub fn zero_or_one_with_key<TKey, TSvc: Any + ?Sized>(services: ServiceProvider) -> Lazy<Option<KeyedRef<TKey, TSvc>>> {
     Lazy::new(services, ServiceProvider::get_by_key::<TKey, TSvc>)
 }
 
@@ -126,7 +120,7 @@ pub fn zero_or_one_with_key<TKey: 'static, TSvc: Any + ?Sized>(
 ///
 /// * `services` - The [ServiceProvider] used to resolve the service
 #[inline]
-pub fn zero_or_one_with_key_mut<TKey: 'static, TSvc: Any + ?Sized>(
+pub fn zero_or_one_with_key_mut<TKey, TSvc: Any + ?Sized>(
     services: ServiceProvider,
 ) -> Lazy<Option<KeyedRefMut<TKey, TSvc>>> {
     Lazy::new(services, ServiceProvider::get_by_key_mut::<TKey, TSvc>)
@@ -158,9 +152,7 @@ pub fn zero_or_more_mut<T: Any + ?Sized>(services: ServiceProvider) -> Lazy<Vec<
 ///
 /// * `services` - The [ServiceProvider] used to resolve the services
 #[inline]
-pub fn zero_or_more_with_key<TKey: 'static, TSvc: Any + ?Sized>(
-    services: ServiceProvider,
-) -> Lazy<Vec<KeyedRef<TKey, TSvc>>> {
+pub fn zero_or_more_with_key<TKey, TSvc: Any + ?Sized>(services: ServiceProvider) -> Lazy<Vec<KeyedRef<TKey, TSvc>>> {
     Lazy::new(services, to_keyed_vec::<TKey, TSvc>)
 }
 
@@ -170,7 +162,7 @@ pub fn zero_or_more_with_key<TKey: 'static, TSvc: Any + ?Sized>(
 ///
 /// * `services` - The [ServiceProvider] used to resolve the services
 #[inline]
-pub fn zero_or_more_with_key_mut<TKey: 'static, TSvc: Any + ?Sized>(
+pub fn zero_or_more_with_key_mut<TKey, TSvc: Any + ?Sized>(
     services: ServiceProvider,
 ) -> Lazy<Vec<KeyedRefMut<TKey, TSvc>>> {
     Lazy::new(services, to_keyed_vec_mut::<TKey, TSvc>)
@@ -184,7 +176,7 @@ pub fn missing<T: Any + ?Sized>() -> Lazy<Option<Ref<T>>> {
 
 /// Creates and return a holder for a lazy-initialized, keyed, optional service that is missing.
 #[inline]
-pub fn missing_with_key<TKey: 'static, TSvc: Any + ?Sized>() -> Lazy<Option<KeyedRef<TKey, TSvc>>> {
+pub fn missing_with_key<TKey, TSvc: Any + ?Sized>() -> Lazy<Option<KeyedRef<TKey, TSvc>>> {
     Lazy::new(ServiceProvider::default(), ServiceProvider::get_by_key::<TKey, TSvc>)
 }
 
@@ -196,7 +188,7 @@ pub fn empty<T: Any + ?Sized>() -> Lazy<Vec<Ref<T>>> {
 
 /// Creates and return a holder for any empty collection of lazy-initialized, keyed services.
 #[inline]
-pub fn empty_with_key<TKey: 'static, TSvc: Any + ?Sized>() -> Lazy<Vec<KeyedRef<TKey, TSvc>>> {
+pub fn empty_with_key<TKey, TSvc: Any + ?Sized>() -> Lazy<Vec<KeyedRef<TKey, TSvc>>> {
     Lazy::new(ServiceProvider::default(), to_keyed_vec::<TKey, TSvc>)
 }
 
