@@ -926,6 +926,69 @@ mod test {
     }
 
     #[test]
+    fn attribute_should_inject_default_for_field_named_keyed_without_borrow() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(r#"struct Foo { thing: Keyed<Thing1, Thing2> }"#).unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(!result.contains("compile_error"));
+        assert!(result.contains("thing : Default :: default ()"));
+    }
+
+    #[test]
+    fn attribute_should_inject_borrowed_trait_with_additional_bounds() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl FooImpl {
+                fn new(_bar: &(dyn Bar + Send + Sync), _baz: Option<&mut (dyn Baz + Send + Sync)>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(!result.contains("compile_error"));
+        assert!(result.contains("sp . get_required :: < dyn Bar + Send + Sync > ()"));
+        assert!(result.contains("sp . get_mut :: < dyn Baz + Send + Sync > ()"));
+    }
+
+    #[test]
+    fn attribute_should_not_allow_borrowed_keyed_wrapper() {
+        // arrange
+        let metadata = TokenStream::new();
+        let input = TokenStream::from_str(
+            r#"
+            impl CatInTheHat {
+                fn new(_thing1: &KeyedRef<Thing1, dyn Thing>, _thing2: &KeyedRefMut<Thing2, dyn Thing>) -> Self {
+                    Self { }
+                }
+            }
+        "#,
+        )
+        .unwrap();
+
+        // act
+        let result = _injectable(metadata, input).to_string();
+
+        // assert
+        assert!(result.contains("compile_error"));
+        assert!(result.contains(
+            "KeyedRef cannot be borrowed. Borrow the keyed service itself, such as Keyed<K, &T> instead of &KeyedRef<K, T>."
+        ));
+    }
+
+    #[test]
     fn attribute_should_not_allow_keyed_service_provider() {
         // arrange
         let metadata = TokenStream::new();
