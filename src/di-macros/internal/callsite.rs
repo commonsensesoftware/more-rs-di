@@ -56,7 +56,15 @@ impl CallSite {
         let types = Self::get_known_types(&aliases);
         let keyed_types = Self::get_keyed_types(&aliases);
 
-        if let Some(borrowed) = Self::try_visit_borrow(callsite, &keyed_types)? {
+        let borrowed = match Self::try_visit_borrow(callsite, &keyed_types) {
+            Ok(borrowed) => borrowed,
+            // a field cannot be borrowed. a type with the same name as Keyed that does not borrow a service is assumed to
+            // be some other type, which retains the default behavior for a field
+            Err(_) if kind == CallSiteKind::Field => None,
+            Err(error) => return Err(error),
+        };
+
+        if let Some(borrowed) = borrowed {
             return if kind == CallSiteKind::Field {
                 Err(Error::new(
                     callsite.span(),
@@ -150,8 +158,18 @@ impl CallSite {
             cardinality,
         } = borrowed;
         let mutable = reference.mutability.is_some();
+        let mut elem = &*reference.elem;
 
-        match &*reference.elem {
+        // a trait object with additional bounds must be parenthesized when borrowed (e.g. &(dyn Foo + Send + Sync))
+        loop {
+            match elem {
+                Type::Paren(paren) => elem = &paren.elem,
+                Type::Group(group) => elem = &group.elem,
+                _ => break,
+            }
+        }
+
+        match elem {
             Type::TraitObject(trait_) => Ok(BorrowInjector::new(trait_, key, mutable, cardinality).inject()),
             Type::Path(struct_) => {
                 let name = &struct_.path.segments.last().unwrap().ident;
@@ -169,11 +187,24 @@ impl CallSite {
                         })
                     }
                 } else if let Some(known_type) = known_types.iter().find(|t| name == &t.name) {
-                    let hint = if known_type.mutable { "&T" } else { "&mut T" };
-                    Err(Error::new(
-                        reference.elem.span(),
-                        format!("{name} cannot be borrowed. Borrow the service itself, such as {hint} instead of &{name}<T>."),
-                    ))
+                    let borrow = if known_type.mutable { "&T" } else { "&mut T" };
+                    let keyed = matches!(
+                        &struct_.path.segments.last().unwrap().arguments,
+                        PathArguments::AngleBracketed(generics) if generics.args.len() == 2
+                    );
+
+                    // the hint for a keyed service must retain the key; otherwise, the unkeyed service is resolved
+                    let message = if keyed {
+                        let keyed_type = &keyed_types[0];
+                        format!(
+                            "{name} cannot be borrowed. Borrow the keyed service itself, \
+                             such as {keyed_type}<K, {borrow}> instead of &{name}<K, T>."
+                        )
+                    } else {
+                        format!("{name} cannot be borrowed. Borrow the service itself, such as {borrow} instead of &{name}<T>.")
+                    };
+
+                    Err(Error::new(reference.elem.span(), message))
                 } else if name == "Option" || name == "Vec" {
                     Err(Error::new(
                         reference.elem.span(),

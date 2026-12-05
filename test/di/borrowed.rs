@@ -427,3 +427,43 @@ fn validate_should_report_missing_keyed_borrowed_dependency() {
         .to_string()
         .contains("with the key 'more_di_tests::borrowed::key::Thing1'"));
 }
+
+pub trait Speaker {
+    fn speak(&self) -> &str;
+}
+
+#[injectable(Speaker + Send + Sync)]
+#[derive(Default)]
+pub struct SpeakerImpl;
+
+impl Speaker for SpeakerImpl {
+    fn speak(&self) -> &str {
+        "hello"
+    }
+}
+
+pub struct BorrowedBoundedTrait(String);
+
+#[injectable]
+impl BorrowedBoundedTrait {
+    // a trait object with additional bounds must be parenthesized when borrowed
+    fn new(speaker: &(dyn Speaker + Send + Sync)) -> Self {
+        Self(speaker.speak().into())
+    }
+}
+
+#[test]
+fn inject_should_borrow_trait_with_additional_bounds() {
+    // arrange
+    let provider = ServiceCollection::new()
+        .add(SpeakerImpl::singleton())
+        .add(BorrowedBoundedTrait::transient())
+        .build_provider()
+        .unwrap();
+
+    // act
+    let svc = provider.get_required::<BorrowedBoundedTrait>();
+
+    // assert
+    assert_eq!(svc.0, "hello");
+}
