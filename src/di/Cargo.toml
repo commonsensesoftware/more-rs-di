@@ -30,13 +30,10 @@ lazy = []
 fmt = ["dep:colored"]
 alias = ["more-di-macros/alias"]
 
-[dependencies.more-di-macros]
-path = "../di-macros"
-version = "3.3"
-optional = true
-
 [dependencies]
+more-di-macros = { workspace = true, optional = true }
 cfg-if.workspace = true
+typeid.workspace = true
 colored = { version = "3.1", optional = true }
 
 [dev-dependencies.more-di]

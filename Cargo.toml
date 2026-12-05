@@ -12,3 +12,8 @@ edition = "2018"
 [workspace.dependencies]
 cfg-if = "1.0"
 maybe-impl = "0.1"
+typeid = "1.0"
+
+# the macros generate code against the runtime API of the same release; therefore, more-di requires the exact version.
+# update this with [workspace.package] version on every release
+more-di-macros = { path = "src/di-macros", version = "=3.3.0" }

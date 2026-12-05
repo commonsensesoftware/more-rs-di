@@ -14,7 +14,7 @@ pub struct ServiceDescriptorBuilder<TSvc: ?Sized, TImpl> {
     _marker_impl: PhantomData<TImpl>,
 }
 
-impl<TSvc: ?Sized + 'static, TImpl> ServiceDescriptorBuilder<TSvc, TImpl> {
+impl<TSvc: ?Sized, TImpl> ServiceDescriptorBuilder<TSvc, TImpl> {
     /// Defines a dependency used by the service.
     ///
     /// # Arguments
@@ -53,7 +53,7 @@ impl<TSvc: ?Sized + 'static, TImpl> ServiceDescriptorBuilder<TSvc, TImpl> {
     ///
     /// * `lifetime` - The [lifetime](ServiceLifetime) of the service
     /// * `implementation_type` - The service implementation [type](Type)
-    pub fn keyed<TKey: 'static>(lifetime: ServiceLifetime, implementation_type: Type) -> Self {
+    pub fn keyed<TKey>(lifetime: ServiceLifetime, implementation_type: Type) -> Self {
         Self {
             lifetime,
             service_type: Type::keyed::<TKey, TSvc>(),

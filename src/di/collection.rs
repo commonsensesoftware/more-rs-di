@@ -60,7 +60,7 @@ macro_rules! decorate {
         ///
         /// assert_eq!(counter.count(), 2);
         /// ```
-        pub fn decorate<TSvc: ?Sized + $($traits)+, TImpl: 'static>(
+        pub fn decorate<TSvc: ?Sized + $($traits)+, TImpl>(
             &mut self,
             activate: impl Fn(&ServiceProvider, Ref<TSvc>) -> Ref<TSvc> + $($bounds)+,
         ) -> &mut Self {
@@ -173,7 +173,7 @@ macro_rules! decorate {
         ///
         /// assert_eq!(tracker.count(), 2);
         /// ```
-        pub fn decorate_all<TSvc: ?Sized + $($traits)+, TImpl: 'static>(
+        pub fn decorate_all<TSvc: ?Sized + $($traits)+, TImpl>(
             &mut self,
             activate: impl Fn(&ServiceProvider, Ref<TSvc>) -> Ref<TSvc> + $($bounds)+,
         ) -> &mut Self {

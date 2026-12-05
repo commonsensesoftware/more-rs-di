@@ -9,7 +9,7 @@ macro_rules! new {
         ///
         /// * `factory` - The factory method used to create a service instance
         /// * `factory_mut` - The factory method used to create a mutable service instance
-        pub fn new<TSvc: ?Sized + $($traits)+, TImpl: 'static>(
+        pub fn new<TSvc: ?Sized + $($traits)+, TImpl>(
             factory: fn(&ServiceProvider) -> Ref<TSvc>,
             factory_mut: fn(&ServiceProvider) -> RefMut<TSvc>,
         ) -> Self {
